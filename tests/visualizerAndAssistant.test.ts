@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { POST as assistantPost } from '@/app/api/assistant/route';
+import { POST as interviewPrepPost } from '@/app/api/interview-prep/route';
 import { searchAppFeatures } from '@/lib/appFeatureGuide';
 import { traceCustomCode } from '@/lib/customCodeTracer';
+import { getInterviewPrepForContext } from '@/lib/interviewPrep';
 import {
   buildVisualizerProgram,
   createInitialSandboxState,
@@ -159,5 +161,32 @@ describe('app feature assistant', () => {
     };
     expect(data.reply.length).toBeGreaterThan(10);
     expect(data.matches.some((m) => m.id === 'theme-switcher')).toBe(true);
+  });
+});
+
+describe('interviewPrep', () => {
+  it('returns topic-matched edge cases and LeetCode/GFG problems', () => {
+    const bsPack = getInterviewPrepForContext('binary search');
+    expect(bsPack.edgeAndCornerCases.some((e) => e.includes('Empty'))).toBe(true);
+    expect(bsPack.relatedProblems.some((p) => p.platform === 'LeetCode')).toBe(true);
+    expect(bsPack.relatedProblems.some((p) => p.platform === 'GFG')).toBe(true);
+
+    const scpPack = getInterviewPrepForContext('new String("Hello") SCP');
+    expect(scpPack.topicTitle).toContain('SCP');
+  });
+
+  it('serves POST /api/interview-prep cleanly', async () => {
+    const req = new Request('http://localhost:3000/api/interview-prep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicOrQuestion: 'Two Sum HashMap' }),
+    });
+    const res = await interviewPrepPost(req);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      pack: { topicTitle: string; relatedProblems: Array<{ platform: string }> };
+    };
+    expect(data.pack.topicTitle).toContain('Two Sum');
+    expect(data.pack.relatedProblems.length).toBeGreaterThan(0);
   });
 });

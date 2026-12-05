@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { InterviewPrepPanel } from '@/components/InterviewPrepPanel';
 import { MemoryArchitectureView } from '@/components/MemoryArchitectureView';
 import { traceCustomCode } from '@/lib/customCodeTracer';
 import { executeJsInBrowserSandbox } from '@/lib/jsSandboxRunner';
@@ -845,6 +846,13 @@ export function CodeVisualizer() {
             </article>
           </div>
         </section>
+      )}
+
+      {visMode === 'guided' && (
+        <InterviewPrepPanel
+          contextQuery={isCustomEdited ? codeText : algoId}
+          contextLabel={program.name}
+        />
       )}
     </div>
   );

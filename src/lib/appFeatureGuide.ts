@@ -78,6 +78,17 @@ export const APP_FEATURE_CATALOG: readonly AppFeatureEntry[] = [
     actionLabel: 'Open Learning Reviews',
     actionTarget: 'tab:reviews',
   },
+  {
+    id: 'interview-prep',
+    title: 'Interview Questions, Edge Cases & LeetCode / GFG',
+    keywords: ['interview', 'edge', 'corner', 'leetcode', 'gfg', 'geeksforgeeks', 'follow up', 'practice problems'],
+    description:
+      'Question-matched panel featuring interview follow-ups with revealable hints, interactive edge and corner case checklists, and direct LeetCode & GeeksforGeeks practice links.',
+    howToUse:
+      'Scroll below the Tutor Session or Code Visualizer to explore Interview Questions, Edge & Corner Cases, and LeetCode & GFG cards.',
+    actionLabel: 'Open Practice Tutor',
+    actionTarget: 'tab:tutor',
+  },
 ];
 
 export function searchAppFeatures(query: string): AppFeatureEntry[] {

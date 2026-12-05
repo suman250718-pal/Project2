@@ -5,6 +5,7 @@ import { BoundaryReplay } from '@/components/BoundaryReplay';
 import { CodeVisualizer } from '@/components/CodeVisualizer';
 import { FeatureAssistantBot } from '@/components/FeatureAssistantBot';
 import { GeneralProblemPanel } from '@/components/GeneralProblemPanel';
+import { InterviewPrepPanel } from '@/components/InterviewPrepPanel';
 import { LearningReviews } from '@/components/LearningReviews';
 import { PracticeStrip } from '@/components/PracticeStrip';
 import { SidebarDashboard } from '@/components/SidebarDashboard';
@@ -710,6 +711,19 @@ export default function HomePage() {
                       {tutorMode === 'binary_search' && <BoundaryReplay />}
                     </>
                   )}
+
+                  <InterviewPrepPanel
+                    contextQuery={
+                      tutorMode === 'binary_search'
+                        ? 'binary search'
+                        : problemPrompt.trim() || 'general algorithm coding'
+                    }
+                    contextLabel={
+                      tutorMode === 'binary_search'
+                        ? 'Binary Search Concept Card'
+                        : problemPrompt.trim().slice(0, 75) || 'Any Coding Problem'
+                    }
+                  />
                 </div>
               </>
             )}
