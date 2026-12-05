@@ -45,17 +45,18 @@ function computeRefCounts(
 }
 
 function buildMemoryScpProgram(literalText: string): VisualizerProgram {
-  const lit = literalText.trim() || 'algo';
+  const lit = literalText.trim() || 'Hello';
   const codeLines = [
-    `static int totalCreated = 0;`,
-    `void main() {`,
-    `  String s1 = "${lit}";           // Stored in SCP`,
-    `  String s2 = "${lit}";           // Reuses SCP!`,
-    `  String s3 = new String("${lit}"); // New Heap object`,
-    `  User u1 = new User("Sam");     // Heap allocation`,
-    `  s3 = s3.intern();              // Points to SCP; old Heap unreferenced`,
-    `  u1 = null;                     // Heap User eligible for GC`,
-    `  System.gc();                   // Sweeps unreachable Heap objects`,
+    `class A {}`,
+    `public class Main {`,
+    `  public static void main(String[] args) {`,
+    `    String s1 = new String("${lit}");`,
+    `    String s2 = new String("${lit}");`,
+    `    A a1 = new A();`,
+    `    A a2 = new A();`,
+    `    System.out.println(a1.equals(a2));`,
+    `    System.out.println(s1.equals(s2));`,
+    `  }`,
     `}`,
   ];
 
@@ -83,136 +84,121 @@ function buildMemoryScpProgram(literalText: string): VisualizerProgram {
     };
   };
 
-  // Step 0: Class load / Static area
+  const scpEntry: ScpEntry = {
+    address: 'SCP@101',
+    literalValue: `"${lit}"`,
+    refCount: 1,
+    state: 'active',
+  };
+
+  // Step 0: Enter main()
   steps.push({
     stepNumber: stepNumber++,
-    activeLine: 0,
-    title: 'Method / Static Area Loaded',
-    explanation:
-      'Static variable totalCreated = 0 is initialized in the Method/Static Area before main() begins.',
-    variables: { totalCreated: '0' },
-    items: [{ label: 'Static', value: 'totalCreated=0', state: 'active' }],
+    activeLine: 2,
+    title: 'Enter main() Frame',
+    explanation: 'JVM pushes the main() Stack frame onto STACK MEMORY.',
+    variables: { frame: 'main()' },
+    consoleOutput: [],
+    items: [{ label: 'Stack', value: 'main()', state: 'active' }],
     memory: snap(
-      0,
-      [{ id: 'main', functionName: 'main()', status: 'active', returnAddress: 'OS Exit', slots: [] }],
+      2,
+      [{ id: 'main', functionName: 'main()', status: 'active', returnAddress: 'JVM Exit', slots: [] }],
       [],
       [],
-      [{ name: 'totalCreated', value: '0' }]
+      [{ name: 'Class', value: 'Main, A' }]
     ),
   });
 
-  // Step 1: s1 literal -> SCP
+  // Step 1: s1 = new String("Hello")
   const f1: StackFrame[] = [
     {
       id: 'main',
       functionName: 'main()',
       status: 'active',
-      returnAddress: 'OS Exit',
-      slots: [{ name: 's1', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' }],
+      returnAddress: 'JVM Exit',
+      slots: [
+        { name: 's1', type: 'reference', typeLabel: 'String ref', value: 'HEAP@401', targetAddress: 'HEAP@401' },
+      ],
     },
   ];
-  const scp1: ScpEntry[] = [
-    { address: '0xSCP1', literalValue: `"${lit}"`, refCount: 1, state: 'active' },
-  ];
-  steps.push({
-    stepNumber: stepNumber++,
-    activeLine: 2,
-    title: `String s1 = "${lit}" -> Allocated in SCP`,
-    explanation: `String literal "${lit}" does not exist in the String Constant Pool yet, so 0xSCP1 is created in SCP and Stack frame s1 points to it.`,
-    variables: { s1: '0xSCP1', SCP: `"${lit}"` },
-    items: [{ label: 's1 (Stack)', value: '0xSCP1', state: 'highlight' }],
-    memory: snap(2, f1, [], scp1, [{ name: 'totalCreated', value: '0' }]),
-  });
-
-  // Step 2: s2 literal -> reuses SCP
-  const f2: StackFrame[] = [
+  const h1: HeapObject[] = [
     {
-      id: 'main',
-      functionName: 'main()',
-      status: 'active',
-      returnAddress: 'OS Exit',
-      slots: [
-        { name: 's1', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 's2', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-      ],
+      address: 'HEAP@401',
+      typeLabel: 'new String(...)',
+      valuePreview: `"${lit}"`,
+      refCount: 1,
+      scpLink: 'SCP@101',
+      state: 'active',
     },
   ];
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 3,
-    title: `String s2 = "${lit}" -> Reuses SCP (s1 == s2)`,
-    explanation: `"${lit}" is already in the String Constant Pool at 0xSCP1! No new memory is allocated; s2 points to the exact same 0xSCP1 address.`,
-    variables: { s1: '0xSCP1', s2: '0xSCP1', 's1 == s2': 'true' },
-    items: [
-      { label: 's1', value: '0xSCP1', state: 'found' },
-      { label: 's2', value: '0xSCP1', state: 'found' },
-    ],
-    memory: snap(3, f2, [], scp1, [{ name: 'totalCreated', value: '0' }]),
+    title: `s1 = new String("${lit}")`,
+    explanation: `"${lit}" is placed in String Constant Pool (SCP@101), and new String("${lit}") allocates a distinct object at HEAP@401.`,
+    variables: { s1: 'HEAP@401', SCP: 'SCP@101' },
+    consoleOutput: [],
+    items: [{ label: 's1', value: 'HEAP@401', state: 'highlight' }],
+    memory: snap(3, f1, h1, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
-  // Step 3: s3 = new String(...) -> Heap
-  const f3: StackFrame[] = [
+  // Step 2: s2 = new String("Hello")
+  const f2: StackFrame[] = [
     {
       id: 'main',
       functionName: 'main()',
       status: 'active',
-      returnAddress: 'OS Exit',
+      returnAddress: 'JVM Exit',
       slots: [
-        ...f2[0].slots,
-        { name: 's3', type: 'reference', value: '-> 0xH104', targetAddress: '0xH104' },
+        ...f1[0].slots,
+        { name: 's2', type: 'reference', typeLabel: 'String ref', value: 'HEAP@402', targetAddress: 'HEAP@402' },
       ],
     },
   ];
-  const h3: HeapObject[] = [
+  const h2: HeapObject[] = [
+    ...h1,
     {
-      address: '0xH104',
-      typeLabel: 'String (new)',
+      address: 'HEAP@402',
+      typeLabel: 'new String(...)',
       valuePreview: `"${lit}"`,
       refCount: 1,
-      scpLink: '0xSCP1',
+      scpLink: 'SCP@101',
       state: 'active',
     },
   ];
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 4,
-    title: `new String("${lit}") -> Forces New Heap Object`,
-    explanation: `Using new String(...) forces a fresh Heap allocation at 0xH104 (wrapping SCP value 0xSCP1). Thus s1 == s3 is false even though s1.equals(s3) is true!`,
-    variables: { s3: '0xH104', 's1 == s3': 'false', 's1.equals(s3)': 'true' },
+    title: `s2 = new String("${lit}")`,
+    explanation: `SCP@101 is reused for "${lit}", while new String(...) creates a second Heap object at HEAP@402.`,
+    variables: { s1: 'HEAP@401', s2: 'HEAP@402', 's1 == s2': 'false' },
+    consoleOutput: [],
     items: [
-      { label: 's1', value: '0xSCP1', state: 'active' },
-      { label: 's2', value: '0xSCP1', state: 'active' },
-      { label: 's3', value: '0xH104 (Heap)', state: 'highlight' },
+      { label: 's1', value: 'HEAP@401', state: 'active' },
+      { label: 's2', value: 'HEAP@402', state: 'highlight' },
     ],
-    memory: snap(4, f3, h3, scp1, [{ name: 'totalCreated', value: '1' }]),
+    memory: snap(4, f2, h2, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
-  // Step 4: User u1 = new User("Sam")
-  const f4: StackFrame[] = [
+  // Step 3: A a1 = new A()
+  const f3: StackFrame[] = [
     {
       id: 'main',
       functionName: 'main()',
       status: 'active',
-      returnAddress: 'OS Exit',
+      returnAddress: 'JVM Exit',
       slots: [
-        ...f3[0].slots,
-        { name: 'u1', type: 'reference', value: '-> 0xH208', targetAddress: '0xH208' },
+        ...f2[0].slots,
+        { name: 'a1', type: 'reference', typeLabel: 'A ref', value: 'HEAP@403', targetAddress: 'HEAP@403' },
       ],
     },
   ];
-  const h4: HeapObject[] = [
+  const h3: HeapObject[] = [
+    ...h2,
     {
-      address: '0xH104',
-      typeLabel: 'String (new)',
-      valuePreview: `"${lit}"`,
-      refCount: 1,
-      scpLink: '0xSCP1',
-      state: 'live',
-    },
-    {
-      address: '0xH208',
-      typeLabel: 'User Object',
-      valuePreview: '{ name: "Sam" }',
+      address: 'HEAP@403',
+      typeLabel: 'A instance',
+      valuePreview: 'A@403',
       refCount: 1,
       state: 'active',
     },
@@ -220,104 +206,91 @@ function buildMemoryScpProgram(literalText: string): VisualizerProgram {
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 5,
-    title: 'User u1 = new User("Sam") -> Allocated on Heap',
-    explanation:
-      'Local reference u1 lives on the Stack frame, while the actual User object { name: "Sam" } is allocated on the Heap at 0xH208.',
-    variables: { u1: '0xH208', totalCreated: '2' },
-    items: [
-      { label: '0xH104', value: 'String', state: 'active' },
-      { label: '0xH208', value: 'User("Sam")', state: 'highlight' },
-    ],
-    memory: snap(5, f4, h4, scp1, [{ name: 'totalCreated', value: '2' }]),
+    title: 'A a1 = new A()',
+    explanation: 'Allocates a new A object on the General Heap at HEAP@403; Stack slot a1 holds -> HEAP@403.',
+    variables: { a1: 'HEAP@403' },
+    consoleOutput: [],
+    items: [{ label: 'a1', value: 'HEAP@403', state: 'highlight' }],
+    memory: snap(5, f3, h3, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
-  // Step 5: s3 = s3.intern()
-  const f5: StackFrame[] = [
+  // Step 4: A a2 = new A()
+  const f4: StackFrame[] = [
     {
       id: 'main',
       functionName: 'main()',
       status: 'active',
-      returnAddress: 'OS Exit',
+      returnAddress: 'JVM Exit',
       slots: [
-        { name: 's1', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 's2', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 's3', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 'u1', type: 'reference', value: '-> 0xH208', targetAddress: '0xH208' },
+        ...f3[0].slots,
+        { name: 'a2', type: 'reference', typeLabel: 'A ref', value: 'HEAP@404', targetAddress: 'HEAP@404' },
       ],
+    },
+  ];
+  const h4: HeapObject[] = [
+    ...h3,
+    {
+      address: 'HEAP@404',
+      typeLabel: 'A instance',
+      valuePreview: 'A@404',
+      refCount: 1,
+      state: 'active',
     },
   ];
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 6,
-    title: 's3 = s3.intern() -> Rebinds to SCP, 0xH104 Unreachable',
-    explanation:
-      'intern() returns the canonical SCP address 0xSCP1. Now s3 == s1 is true, and Heap object 0xH104 has 0 references (GC Eligible).',
-    variables: { s3: '0xSCP1', '0xH104': 'GC Eligible' },
-    items: [
-      { label: '0xH104', value: 'Unreachable', state: 'eliminated' },
-      { label: '0xH208', value: 'User("Sam")', state: 'active' },
-    ],
-    memory: snap(6, f5, h4, scp1, [{ name: 'totalCreated', value: '2' }]),
+    title: 'A a2 = new A()',
+    explanation: 'Allocates another distinct A object on the General Heap at HEAP@404.',
+    variables: { a1: 'HEAP@403', a2: 'HEAP@404' },
+    consoleOutput: [],
+    items: [{ label: 'a2', value: 'HEAP@404', state: 'highlight' }],
+    memory: snap(6, f4, h4, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
-  // Step 6: u1 = null
-  const f6: StackFrame[] = [
-    {
-      id: 'main',
-      functionName: 'main()',
-      status: 'active',
-      returnAddress: 'OS Exit',
-      slots: [
-        { name: 's1', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 's2', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 's3', type: 'reference', value: '-> 0xSCP1', targetAddress: '0xSCP1' },
-        { name: 'u1', type: 'primitive', value: 'null' },
-      ],
-    },
-  ];
+  // Step 5: System.out.println(a1.equals(a2))
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 7,
-    title: 'u1 = null -> Heap User 0xH208 Becomes Unreachable',
+    title: 'System.out.println(a1.equals(a2)) -> false',
     explanation:
-      'Setting u1 = null removes the last Stack reference to 0xH208. Both 0xH104 and 0xH208 are now eligible for Garbage Collection.',
-    variables: { u1: 'null', gcCandidates: '2' },
-    items: [
-      { label: '0xH104', value: 'GC Eligible', state: 'eliminated' },
-      { label: '0xH208', value: 'GC Eligible', state: 'eliminated' },
-    ],
-    memory: snap(7, f6, h4, scp1, [{ name: 'totalCreated', value: '2' }]),
+      'a1.equals(a2) uses Object.equals (reference comparison: HEAP@403 == HEAP@404): false.',
+    variables: { 'a1.equals(a2)': 'false' },
+    consoleOutput: ['false'],
+    items: [{ label: 'Output', value: 'false', state: 'eliminated' }],
+    memory: snap(7, f4, h4, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
-  // Step 7: System.gc()
+  // Step 6: System.out.println(s1.equals(s2))
   steps.push({
     stepNumber: stepNumber++,
     activeLine: 8,
-    title: 'Garbage Collector Sweeps Unreachable Heap Objects',
-    explanation:
-      'GC reclaims 0xH104 and 0xH208 from the Heap, while 0xSCP1 stays safely pooled in the String Constant Pool because s1, s2, and s3 still reference it.',
-    variables: { heapUsed: '0 objects', scpUsed: '1 entry' },
-    items: [{ label: '0xSCP1', value: `"${lit}" (Alive)`, state: 'found' }],
-    memory: snap(8, f6, [], scp1, [{ name: 'totalCreated', value: '2' }]),
+    title: 'System.out.println(s1.equals(s2)) -> true',
+    explanation: `s1.equals(s2) compares string contents ("${lit}" vs "${lit}"): true.`,
+    variables: { 's1.equals(s2)': 'true' },
+    consoleOutput: ['false', 'true'],
+    items: [{ label: 'Output', value: 'true', state: 'found' }],
+    memory: snap(8, f4, h4, [scpEntry], [{ name: 'Class', value: 'Main, A' }]),
   });
 
   return {
     id: 'memory_scp',
-    name: 'Memory, Heap, Stack & SCP',
-    subtitle: 'See Stack frames, Heap objects, String Constant Pool reuse, and GC',
+    name: 'Java String & Heap Memory',
+    subtitle: 'Stack Memory, String Constant Pool (SCP), General Heap Objects & Live Output',
     codeLines,
     steps,
     fullUnderstanding: {
       whyItWorks:
-        'Stack frames store short-lived local primitives and reference addresses; Heap stores dynamic objects/arrays shared across frames; SCP interns string literals so identical literals share one immutable memory address.',
-      timeComplexity: 'O(1) Stack push/pop & pointer dereference; GC depends on live object graph',
-      spaceComplexity: 'SCP saves Heap memory by deduplicating identical String literals',
+        'Stack frames store short-lived local references (s1, s2, a1, a2); SCP pools unique String literals (SCP@101); new String(...) and new A() allocate separate General Heap objects (HEAP@401..404). String.equals() compares contents (true), while default Object.equals() compares addresses (false).',
+      timeComplexity: 'O(1) reference comparison; O(k) for String content equals() of length k',
+      spaceComplexity: 'SCP saves memory for unique literals; new String() creates extra Heap wrappers',
       edgeCases: [
-        'new String("abc") always allocates a distinct Heap wrapper outside SCP until .intern() is called.',
-        'Setting a reference to null only frees the Heap object once ALL references to that address are gone.',
+        'String literals ("Hello") point directly to SCP@101, so s1 == s2 is true for literals.',
+        's1.intern() returns the canonical SCP@101 reference.',
       ],
       pitfalls: [
-        'Using == compares Stack reference addresses rather than object contents; use .equals() for String content comparison.',
+        'Using == instead of .equals() compares Heap addresses rather than String contents.',
+        'Assuming Object.equals() compares fields without overriding it.',
       ],
     },
   };

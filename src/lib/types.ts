@@ -33,8 +33,9 @@ export type VisualizerAlgorithmId =
 export interface StackSlot {
   name: string;
   type: 'primitive' | 'reference';
+  typeLabel?: string; // e.g., 'String ref', 'A ref', 'int'
   value: string;
-  targetAddress?: string; // e.g., 0x1A0 or 0xSCP1
+  targetAddress?: string; // e.g., HEAP@401 or SCP@101
 }
 
 export interface StackFrame {
@@ -80,6 +81,7 @@ export interface VisualizerStep {
   title: string;
   explanation: string;
   variables: Record<string, string>;
+  consoleOutput?: string[];
   items: Array<{
     label: string;
     value: string;
