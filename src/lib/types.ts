@@ -2,6 +2,8 @@ export type TutorMode = 'binary_search' | 'general_coding';
 
 export type ThemeMode = 'light' | 'black';
 
+export type AccentColor = 'indigo' | 'emerald' | 'violet' | 'sunset' | 'cyan';
+
 export type UnderstandingLabel =
   | 'Demonstrated Understanding'
   | 'Developing'

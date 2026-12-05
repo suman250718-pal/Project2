@@ -1,29 +1,48 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PRACTICE_ARRAY, REFERENCE_REPLAY_STEPS } from '@/lib/conceptCard';
 
 export function BoundaryReplay() {
   const [stepIdx, setStepIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const current = REFERENCE_REPLAY_STEPS[stepIdx];
   const totalSteps = REFERENCE_REPLAY_STEPS.length;
+  const activeCount = current.high - current.low + 1;
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (stepIdx >= totalSteps - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setStepIdx((s) => Math.min(totalSteps - 1, s + 1));
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [isPlaying, stepIdx, totalSteps]);
 
   return (
     <section
-      className="card"
+      className="card card-accent-top"
       aria-labelledby="boundary-replay-heading"
     >
       <div className="practice-header" style={{ marginBottom: '0.5rem' }}>
         <h2 id="boundary-replay-heading" className="section-heading">
           Boundary Replay
         </h2>
-        <span className="status-pill">
-          Inspections so far: {current.inspectionsSoFar}
-        </span>
+        <div className="status-pills">
+          <span className="status-pill">
+            Active range: {activeCount} {activeCount === 1 ? 'element' : 'elements'}
+          </span>
+          <span className="status-pill">
+            Inspections so far: {current.inspectionsSoFar}
+          </span>
+        </div>
       </div>
       <p className="helper-hint" style={{ margin: '0 0 0.6rem' }}>
-        Step through how <code>low</code>, <code>high</code>, and <code>mid</code>{' '}
-        narrow the search range after the run has ended.
+        Step manually or auto-play how <code>low</code>, <code>high</code>, and{' '}
+        <code>mid</code> narrow the search range after the run has ended.
       </p>
 
       <div
@@ -33,16 +52,34 @@ export function BoundaryReplay() {
       >
         <button
           type="button"
+          className="btn btn-primary replay-step-btn"
+          onClick={() => {
+            if (!isPlaying && stepIdx >= totalSteps - 1) {
+              setStepIdx(0);
+            }
+            setIsPlaying((p) => !p);
+          }}
+        >
+          {isPlaying ? 'Pause' : 'Auto-Play'}
+        </button>
+        <button
+          type="button"
           className="btn btn-secondary replay-step-btn"
-          onClick={() => setStepIdx(0)}
-          disabled={stepIdx === 0}
+          onClick={() => {
+            setIsPlaying(false);
+            setStepIdx(0);
+          }}
+          disabled={stepIdx === 0 && !isPlaying}
         >
           Reset
         </button>
         <button
           type="button"
           className="btn btn-secondary replay-step-btn"
-          onClick={() => setStepIdx((s) => Math.max(0, s - 1))}
+          onClick={() => {
+            setIsPlaying(false);
+            setStepIdx((s) => Math.max(0, s - 1));
+          }}
           disabled={stepIdx === 0}
         >
           Previous
@@ -53,7 +90,10 @@ export function BoundaryReplay() {
             type="button"
             className="btn btn-secondary replay-step-btn"
             aria-pressed={stepIdx === step.stepIndex}
-            onClick={() => setStepIdx(step.stepIndex)}
+            onClick={() => {
+              setIsPlaying(false);
+              setStepIdx(step.stepIndex);
+            }}
           >
             {step.stepIndex === 0 ? 'Start' : `Iter ${step.stepIndex}`}
           </button>
@@ -61,7 +101,10 @@ export function BoundaryReplay() {
         <button
           type="button"
           className="btn btn-secondary replay-step-btn"
-          onClick={() => setStepIdx((s) => Math.min(totalSteps - 1, s + 1))}
+          onClick={() => {
+            setIsPlaying(false);
+            setStepIdx((s) => Math.min(totalSteps - 1, s + 1));
+          }}
           disabled={stepIdx === totalSteps - 1}
         >
           Next

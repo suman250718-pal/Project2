@@ -5,6 +5,7 @@ import { BoundaryReplay } from '@/components/BoundaryReplay';
 import { GeneralProblemPanel } from '@/components/GeneralProblemPanel';
 import { LearningReviews } from '@/components/LearningReviews';
 import { PracticeStrip } from '@/components/PracticeStrip';
+import { SidebarDashboard } from '@/components/SidebarDashboard';
 import { MAX_TURNS, WORKED_SOLUTION_SUMMARY } from '@/lib/conceptCard';
 import {
   buildAnonymousRecordFromRun,
@@ -14,6 +15,7 @@ import {
 } from '@/lib/reviewStorage';
 import { createInitialRunState } from '@/lib/tutorStateMachine';
 import type {
+  AccentColor,
   AnonymousRunRecord,
   RunState,
   ThemeMode,
@@ -25,6 +27,7 @@ import type {
 } from '@/lib/types';
 
 const THEME_STORAGE_KEY = 'ai_learning_companion_theme_v1';
+const ACCENT_STORAGE_KEY = 'ai_learning_companion_accent_v1';
 
 function formatActionLabel(action?: TutorAction): string {
   switch (action) {
@@ -58,7 +61,9 @@ function labelBadgeClass(label: UnderstandingLabel): string {
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<'tutor' | 'reviews'>('tutor');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('light');
+  const [accent, setAccent] = useState<AccentColor>('indigo');
   const [tutorMode, setTutorMode] = useState<TutorMode>('binary_search');
   const [problemPrompt, setProblemPrompt] = useState('');
   const [runState, setRunState] = useState<RunState>(() =>
@@ -78,6 +83,17 @@ export default function HomePage() {
       if (savedTheme === 'black' || savedTheme === 'light') {
         setTheme(savedTheme);
         document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+      const savedAccent = window.localStorage.getItem(ACCENT_STORAGE_KEY);
+      if (
+        savedAccent === 'indigo' ||
+        savedAccent === 'emerald' ||
+        savedAccent === 'violet' ||
+        savedAccent === 'sunset' ||
+        savedAccent === 'cyan'
+      ) {
+        setAccent(savedAccent);
+        document.documentElement.setAttribute('data-accent', savedAccent);
       }
     } catch {
       // Ignore storage read errors
@@ -106,6 +122,16 @@ export default function HomePage() {
     }
   }
 
+  function handleSelectAccent(nextAccent: AccentColor) {
+    setAccent(nextAccent);
+    document.documentElement.setAttribute('data-accent', nextAccent);
+    try {
+      window.localStorage.setItem(ACCENT_STORAGE_KEY, nextAccent);
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
   function handleModeChange(nextMode: TutorMode) {
     if (nextMode === tutorMode) return;
     setTutorMode(nextMode);
@@ -119,6 +145,13 @@ export default function HomePage() {
     setErrorMsg(null);
     setFallbackNotice(null);
     setSavedRunFlag(false);
+  }
+
+  function handleInsertSnippet(snippet: string) {
+    setInputText((prev) => {
+      if (!prev.trim()) return snippet.trimStart();
+      return `${prev}${prev.endsWith('\n') ? '' : '\n'}${snippet.trimStart()}`;
+    });
   }
 
   async function sendTutorRequest(
@@ -211,238 +244,149 @@ export default function HomePage() {
   const isCompleted = runState.status === 'completed';
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div>
-          <h1 className="brand-title">The AI Learning Companion</h1>
-          <p className="brand-subtitle">
-            Teach, Don&apos;t Tell — Interactive Socratic Coding Tutor
-          </p>
-        </div>
+    <div className="dashboard-layout">
+      <SidebarDashboard
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        tutorMode={tutorMode}
+        onSelectMode={handleModeChange}
+        runState={runState}
+        reviewRecords={reviewRecords}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        accent={accent}
+        onSelectAccent={handleSelectAccent}
+        onStartNewRun={handleStartNewRun}
+      />
 
-        <div className="header-controls">
-          <nav
-            className="nav-tabs"
-            role="tablist"
-            aria-label="Application sections"
-          >
-            <button
-              type="button"
-              role="tab"
-              className="nav-tab"
-              aria-selected={activeTab === 'tutor'}
-              onClick={() => setActiveTab('tutor')}
-            >
-              Practice Tutor
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="nav-tab"
-              aria-selected={activeTab === 'reviews'}
-              onClick={() => setActiveTab('reviews')}
-            >
-              Learning Reviews ({reviewRecords.length})
-            </button>
-          </nav>
-
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            aria-pressed={theme === 'black'}
-            aria-label="Switch between Light and Pure Black theme"
-            onClick={toggleTheme}
-          >
-            {theme === 'light' ? 'Switch to Black Theme' : 'Switch to Light Theme'}
-          </button>
-        </div>
-      </header>
-
-      <main>
-        {activeTab === 'tutor' ? (
-          <>
-            <div className="mode-bar">
-              <div
-                className="nav-tabs"
-                role="tablist"
-                aria-label="Tutoring mode"
+      <div className="main-area">
+        <div className="app-shell">
+          <header className="app-header">
+            <div className="header-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open dashboard sidebar"
+                aria-expanded={sidebarOpen}
+                onClick={() => setSidebarOpen(true)}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  className="nav-tab"
-                  aria-selected={tutorMode === 'binary_search'}
-                  onClick={() => handleModeChange('binary_search')}
-                >
-                  Binary Search (Concept Card)
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  className="nav-tab"
-                  aria-selected={tutorMode === 'general_coding'}
-                  onClick={() => handleModeChange('general_coding')}
-                >
-                  Any Coding Problem
-                </button>
+                ☰ Menu
+              </button>
+              <div>
+                <h1 className="brand-title">The AI Learning Companion</h1>
+                <p className="brand-subtitle">
+                  Teach, Don&apos;t Tell — Interactive Socratic Coding Tutor
+                </p>
               </div>
-
-              <span className="mode-description">
-                {tutorMode === 'binary_search'
-                  ? 'Guided trace & Boundary Replay for the Binary Search Concept Card'
-                  : 'Socratic hints & explanations for any coding, algorithm, SQL, or debugging problem'}
-              </span>
             </div>
 
-            {tutorMode === 'binary_search' ? (
-              <PracticeStrip runState={runState} />
-            ) : (
-              <GeneralProblemPanel
-                runState={runState}
-                problemPrompt={problemPrompt}
-                onChangeProblem={setProblemPrompt}
-              />
-            )}
-
-            <div className="workspace-grid">
-              <section
-                className="card"
-                aria-labelledby="tutor-dialogue-heading"
+            <div className="header-controls">
+              <nav
+                className="nav-tabs"
+                role="tablist"
+                aria-label="Application sections"
               >
-                <div className="practice-header" style={{ marginBottom: '0.4rem' }}>
-                  <h2 id="tutor-dialogue-heading" className="section-heading">
-                    Tutoring Session
-                  </h2>
-                  {isCompleted && (
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={activeTab === 'tutor'}
+                  onClick={() => setActiveTab('tutor')}
+                >
+                  Practice Tutor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={activeTab === 'reviews'}
+                  onClick={() => setActiveTab('reviews')}
+                >
+                  Learning Reviews ({reviewRecords.length})
+                </button>
+              </nav>
+
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                aria-pressed={theme === 'black'}
+                aria-label="Switch between Light and Pure Black theme"
+                onClick={toggleTheme}
+              >
+                {theme === 'light'
+                  ? 'Switch to Black Theme'
+                  : 'Switch to Light Theme'}
+              </button>
+            </div>
+          </header>
+
+          <main>
+            {activeTab === 'tutor' ? (
+              <>
+                <div className="mode-bar">
+                  <div
+                    className="nav-tabs"
+                    role="tablist"
+                    aria-label="Tutoring mode"
+                  >
                     <button
                       type="button"
-                      className="btn btn-primary"
-                      onClick={handleStartNewRun}
+                      role="tab"
+                      className="nav-tab"
+                      aria-selected={tutorMode === 'binary_search'}
+                      onClick={() => handleModeChange('binary_search')}
                     >
-                      Start New Run
+                      Binary Search (Concept Card)
                     </button>
-                  )}
-                </div>
-
-                {(fallbackNotice || runState.usedFallback) && (
-                  <div
-                    className="fallback-banner"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <strong>Temporary Fallback Active:</strong>{' '}
-                    <span>
-                      {fallbackNotice ||
-                        'One or more responses used the temporary fallback because the AI provider was unavailable.'}
-                    </span>
+                    <button
+                      type="button"
+                      role="tab"
+                      className="nav-tab"
+                      aria-selected={tutorMode === 'general_coding'}
+                      onClick={() => handleModeChange('general_coding')}
+                    >
+                      Any Coding Problem
+                    </button>
                   </div>
-                )}
 
-                <div
-                  className="message-log"
-                  aria-live="polite"
-                  aria-label="Tutoring conversation"
-                >
-                  {runState.messages.length === 0 ? (
-                    <div className="empty-log">
-                      {tutorMode === 'binary_search' ? (
-                        <>
-                          Write your Binary Search trace for target 31 below, or
-                          click <strong>Show Solution</strong> if you want to
-                          inspect the worked answer. You have up to {MAX_TURNS}{' '}
-                          turns.
-                        </>
-                      ) : (
-                        <>
-                          Enter any coding problem above and write your
-                          approach, trace, or code below, or click{' '}
-                          <strong>Show Solution</strong> to view a guided
-                          worked solution. You have up to {MAX_TURNS} turns.
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    runState.messages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`message-bubble ${
-                          msg.role === 'learner'
-                            ? 'message-bubble--learner'
-                            : 'message-bubble--tutor'
-                        }`}
-                      >
-                        <div className="message-meta">
-                          <span>
-                            {msg.role === 'learner' ? 'You' : 'AI Tutor'} — Turn{' '}
-                            {msg.turnNumber}
-                          </span>
-                          {msg.actionType && (
-                            <span className="action-chip">
-                              {formatActionLabel(msg.actionType)}
-                            </span>
-                          )}
-                          {msg.isFallback && (
-                            <span className="fallback-chip">
-                              Temporary Fallback
-                            </span>
-                          )}
-                        </div>
-                        <div>{msg.text}</div>
-                      </div>
-                    ))
-                  )}
+                  <span className="mode-description">
+                    {tutorMode === 'binary_search'
+                      ? 'Guided trace & Boundary Replay for the Binary Search Concept Card'
+                      : 'Socratic hints & explanations for any coding, algorithm, SQL, or debugging problem'}
+                  </span>
                 </div>
 
-                {errorMsg && (
-                  <p className="error-text" role="alert">
-                    {errorMsg}
-                  </p>
+                {tutorMode === 'binary_search' ? (
+                  <PracticeStrip
+                    runState={runState}
+                    onInsertSnippet={handleInsertSnippet}
+                  />
+                ) : (
+                  <GeneralProblemPanel
+                    runState={runState}
+                    problemPrompt={problemPrompt}
+                    onChangeProblem={setProblemPrompt}
+                    onInsertSnippet={handleInsertSnippet}
+                  />
                 )}
 
-                <form className="composer-form" onSubmit={handleSubmit}>
-                  <label htmlFor="learner-response" className="composer-label">
-                    {tutorMode === 'binary_search'
-                      ? 'Your Binary Search explanation or trace'
-                      : 'Your coding approach, explanation, or attempt'}
-                  </label>
-                  <textarea
-                    id="learner-response"
-                    className="composer-textarea"
-                    placeholder={
-                      tutorMode === 'binary_search'
-                        ? 'Example: Start with low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23...'
-                        : 'Explain your algorithm idea, paste your snippet, or ask about a specific bug or step...'
-                    }
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    disabled={isCompleted || isSubmitting}
-                    onKeyDown={(e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                        e.preventDefault();
-                        void sendTutorRequest('submission', inputText);
-                      }
-                    }}
-                  />
-
-                  <div className="composer-actions">
-                    <div className="btn-group">
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={isCompleted || isSubmitting}
+                <div className="workspace-grid">
+                  <section
+                    className="card card-accent-top"
+                    aria-labelledby="tutor-dialogue-heading"
+                  >
+                    <div
+                      className="practice-header"
+                      style={{ marginBottom: '0.4rem' }}
+                    >
+                      <h2
+                        id="tutor-dialogue-heading"
+                        className="section-heading"
                       >
-                        {isSubmitting ? 'Evaluating...' : 'Submit Explanation'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={isCompleted || isSubmitting}
-                        onClick={() =>
-                          void sendTutorRequest('show_solution', 'Show Solution')
-                        }
-                      >
-                        Show Solution
-                      </button>
+                        Tutoring Session
+                      </h2>
                       {isCompleted && (
                         <button
                           type="button"
@@ -454,83 +398,228 @@ export default function HomePage() {
                       )}
                     </div>
 
-                    <span className="helper-hint">
-                      {isCompleted
-                        ? 'Run complete. Start a new run to try again.'
-                        : `Turn ${runState.turnCount + 1} of ${MAX_TURNS} • Ctrl/Cmd+Enter to submit`}
-                    </span>
-                  </div>
-                </form>
-              </section>
-
-              {isCompleted && runState.understandingLabel && (
-                <>
-                  <section
-                    className="card summary-card"
-                    aria-labelledby="understanding-summary-heading"
-                  >
-                    <h2
-                      id="understanding-summary-heading"
-                      className="section-heading"
-                    >
-                      Understanding Summary
-                    </h2>
-
-                    <div>
-                      <span className={labelBadgeClass(runState.understandingLabel)}>
-                        {runState.understandingLabel}
-                      </span>
-                    </div>
-
-                    <div className="summary-section">
-                      <h3>Evidence</h3>
-                      <p>{runState.summaryEvidence}</p>
-                    </div>
-
-                    <div className="summary-section">
-                      <h3>Next Step</h3>
-                      <p>{runState.nextStep}</p>
-                    </div>
-
-                    {!runState.workedSolutionShown && (
-                      <details className="concept-details">
-                        <summary>View Reference Solution</summary>
-                        <pre
-                          style={{
-                            whiteSpace: 'pre-wrap',
-                            fontFamily: 'inherit',
-                            fontSize: '0.88rem',
-                            marginTop: '0.6rem',
-                          }}
-                        >
-                          {runState.workedSolutionText || WORKED_SOLUTION_SUMMARY}
-                        </pre>
-                      </details>
+                    {(fallbackNotice || runState.usedFallback) && (
+                      <div
+                        className="fallback-banner"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <strong>Temporary Fallback Active:</strong>{' '}
+                        <span>
+                          {fallbackNotice ||
+                            'One or more responses used the temporary fallback because the AI provider was unavailable.'}
+                        </span>
+                      </div>
                     )}
 
-                    <div style={{ marginTop: '1rem' }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={handleStartNewRun}
-                      >
-                        Start New Run
-                      </button>
+                    <div
+                      className="message-log"
+                      aria-live="polite"
+                      aria-label="Tutoring conversation"
+                    >
+                      {runState.messages.length === 0 ? (
+                        <div className="empty-log">
+                          {tutorMode === 'binary_search' ? (
+                            <>
+                              Write your Binary Search trace for target 31
+                              below, or click <strong>Show Solution</strong> if
+                              you want to inspect the worked answer. You have up
+                              to {MAX_TURNS} turns.
+                            </>
+                          ) : (
+                            <>
+                              Enter any coding problem above and write your
+                              approach, trace, or code below, or click{' '}
+                              <strong>Show Solution</strong> to view a guided
+                              worked solution. You have up to {MAX_TURNS} turns.
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        runState.messages.map((msg) => (
+                          <div
+                            key={msg.id}
+                            className={`message-bubble ${
+                              msg.role === 'learner'
+                                ? 'message-bubble--learner'
+                                : 'message-bubble--tutor'
+                            }`}
+                          >
+                            <div className="message-meta">
+                              <span>
+                                {msg.role === 'learner' ? 'You' : 'AI Tutor'} —
+                                Turn {msg.turnNumber}
+                              </span>
+                              {msg.actionType && (
+                                <span className="action-chip">
+                                  {formatActionLabel(msg.actionType)}
+                                </span>
+                              )}
+                              {msg.isFallback && (
+                                <span className="fallback-chip">
+                                  Temporary Fallback
+                                </span>
+                              )}
+                            </div>
+                            <div>{msg.text}</div>
+                          </div>
+                        ))
+                      )}
                     </div>
+
+                    {errorMsg && (
+                      <p className="error-text" role="alert">
+                        {errorMsg}
+                      </p>
+                    )}
+
+                    <form className="composer-form" onSubmit={handleSubmit}>
+                      <label
+                        htmlFor="learner-response"
+                        className="composer-label"
+                      >
+                        {tutorMode === 'binary_search'
+                          ? 'Your Binary Search explanation or trace'
+                          : 'Your coding approach, explanation, or attempt'}
+                      </label>
+                      <textarea
+                        id="learner-response"
+                        className="composer-textarea"
+                        placeholder={
+                          tutorMode === 'binary_search'
+                            ? 'Example: Start with low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23...'
+                            : 'Explain your algorithm idea, paste your snippet, or ask about a specific bug or step...'
+                        }
+                        value={inputText}
+                        onChange={(e) => setInputText(e.target.value)}
+                        disabled={isCompleted || isSubmitting}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            void sendTutorRequest('submission', inputText);
+                          }
+                        }}
+                      />
+
+                      <div className="composer-actions">
+                        <div className="btn-group">
+                          <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={isCompleted || isSubmitting}
+                          >
+                            {isSubmitting
+                              ? 'Evaluating...'
+                              : 'Submit Explanation'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={isCompleted || isSubmitting}
+                            onClick={() =>
+                              void sendTutorRequest(
+                                'show_solution',
+                                'Show Solution'
+                              )
+                            }
+                          >
+                            Show Solution
+                          </button>
+                          {isCompleted && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={handleStartNewRun}
+                            >
+                              Start New Run
+                            </button>
+                          )}
+                        </div>
+
+                        <span className="helper-hint">
+                          {isCompleted
+                            ? 'Run complete. Start a new run to try again.'
+                            : `Turn ${runState.turnCount + 1} of ${MAX_TURNS} • Ctrl/Cmd+Enter to submit`}
+                        </span>
+                      </div>
+                    </form>
                   </section>
 
-                  {tutorMode === 'binary_search' && <BoundaryReplay />}
-                </>
-              )}
-            </div>
-          </>
-        ) : (
-          <LearningReviews
-            records={reviewRecords}
-            onClearHistory={handleClearHistory}
-          />
-        )}
-      </main>
+                  {isCompleted && runState.understandingLabel && (
+                    <>
+                      <section
+                        className="card summary-card"
+                        aria-labelledby="understanding-summary-heading"
+                      >
+                        <h2
+                          id="understanding-summary-heading"
+                          className="section-heading"
+                        >
+                          Understanding Summary
+                        </h2>
+
+                        <div>
+                          <span
+                            className={labelBadgeClass(
+                              runState.understandingLabel
+                            )}
+                          >
+                            {runState.understandingLabel}
+                          </span>
+                        </div>
+
+                        <div className="summary-section">
+                          <h3>Evidence</h3>
+                          <p>{runState.summaryEvidence}</p>
+                        </div>
+
+                        <div className="summary-section">
+                          <h3>Next Step</h3>
+                          <p>{runState.nextStep}</p>
+                        </div>
+
+                        {!runState.workedSolutionShown && (
+                          <details className="concept-details">
+                            <summary>View Reference Solution</summary>
+                            <pre
+                              style={{
+                                whiteSpace: 'pre-wrap',
+                                fontFamily: 'inherit',
+                                fontSize: '0.88rem',
+                                marginTop: '0.6rem',
+                              }}
+                            >
+                              {runState.workedSolutionText ||
+                                WORKED_SOLUTION_SUMMARY}
+                            </pre>
+                          </details>
+                        )}
+
+                        <div style={{ marginTop: '1rem' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleStartNewRun}
+                          >
+                            Start New Run
+                          </button>
+                        </div>
+                      </section>
+
+                      {tutorMode === 'binary_search' && <BoundaryReplay />}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <LearningReviews
+                records={reviewRecords}
+                onClearHistory={handleClearHistory}
+              />
+            )}
+          </main>
+        </div>
+      </div>
     </div>
   );
 }
