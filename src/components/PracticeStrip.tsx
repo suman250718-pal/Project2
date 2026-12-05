@@ -23,7 +23,7 @@ export function PracticeStrip({ runState, onInsertSnippet }: PracticeStripProps)
 
   return (
     <section
-      className="card card-accent-top practice-strip"
+      className="card card-accent-top panel-practice practice-strip"
       aria-labelledby="practice-problem-heading"
     >
       <div className="practice-header">

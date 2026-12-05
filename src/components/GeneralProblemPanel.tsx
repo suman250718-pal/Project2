@@ -44,7 +44,7 @@ export function GeneralProblemPanel({
 
   return (
     <section
-      className="card card-accent-top practice-strip"
+      className="card card-accent-top panel-practice practice-strip"
       aria-labelledby="general-problem-heading"
     >
       <div className="practice-header">

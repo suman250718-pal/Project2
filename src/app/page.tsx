@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { BoundaryReplay } from '@/components/BoundaryReplay';
+import { CodeVisualizer } from '@/components/CodeVisualizer';
+import { FeatureAssistantBot } from '@/components/FeatureAssistantBot';
 import { GeneralProblemPanel } from '@/components/GeneralProblemPanel';
 import { LearningReviews } from '@/components/LearningReviews';
 import { PracticeStrip } from '@/components/PracticeStrip';
 import { SidebarDashboard } from '@/components/SidebarDashboard';
+import { ThemeIconButton } from '@/components/ThemeIconButton';
 import { MAX_TURNS, WORKED_SOLUTION_SUMMARY } from '@/lib/conceptCard';
 import {
   buildAnonymousRecordFromRun,
@@ -17,6 +20,8 @@ import { createInitialRunState } from '@/lib/tutorStateMachine';
 import type {
   AccentColor,
   AnonymousRunRecord,
+  AssistantActionTarget,
+  CustomColorSettings,
   RunState,
   ThemeMode,
   TutorAction,
@@ -28,6 +33,35 @@ import type {
 
 const THEME_STORAGE_KEY = 'ai_learning_companion_theme_v1';
 const ACCENT_STORAGE_KEY = 'ai_learning_companion_accent_v1';
+const COLORS_STORAGE_KEY = 'ai_learning_companion_colors_v1';
+
+const DEFAULT_COLOR_SETTINGS: CustomColorSettings = {
+  bgCombo: 'ocean',
+  sidebarBg: '',
+  practiceBg: '',
+  tutorBg: '',
+  visualizerBg: '',
+  textColor: '',
+  headingColor: '',
+  accentColor: '',
+};
+
+function applyCustomColorsToRoot(settings: CustomColorSettings) {
+  const root = document.documentElement;
+  root.setAttribute('data-bg', settings.bgCombo);
+
+  const setOrRemove = (prop: string, val: string) => {
+    if (val) root.style.setProperty(prop, val);
+    else root.style.removeProperty(prop);
+  };
+
+  setOrRemove('--panel-sidebar-bg', settings.sidebarBg);
+  setOrRemove('--panel-practice-bg', settings.practiceBg);
+  setOrRemove('--panel-tutor-bg', settings.tutorBg);
+  setOrRemove('--panel-visualizer-bg', settings.visualizerBg);
+  setOrRemove('--text', settings.textColor);
+  setOrRemove('--heading-color', settings.headingColor);
+}
 
 function formatActionLabel(action?: TutorAction): string {
   switch (action) {
@@ -60,10 +94,16 @@ function labelBadgeClass(label: UnderstandingLabel): string {
 }
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<'tutor' | 'reviews'>('tutor');
+  const [activeTab, setActiveTab] = useState<'tutor' | 'visualizer' | 'reviews'>(
+    'tutor'
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [colorStudioOpen, setColorStudioOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [accent, setAccent] = useState<AccentColor>('indigo');
+  const [colorSettings, setColorSettings] = useState<CustomColorSettings>(
+    DEFAULT_COLOR_SETTINGS
+  );
   const [tutorMode, setTutorMode] = useState<TutorMode>('binary_search');
   const [problemPrompt, setProblemPrompt] = useState('');
   const [runState, setRunState] = useState<RunState>(() =>
@@ -94,6 +134,15 @@ export default function HomePage() {
       ) {
         setAccent(savedAccent);
         document.documentElement.setAttribute('data-accent', savedAccent);
+      }
+      const savedColorsRaw = window.localStorage.getItem(COLORS_STORAGE_KEY);
+      if (savedColorsRaw) {
+        const parsed = JSON.parse(savedColorsRaw) as Partial<CustomColorSettings>;
+        const merged = { ...DEFAULT_COLOR_SETTINGS, ...parsed };
+        setColorSettings(merged);
+        applyCustomColorsToRoot(merged);
+      } else {
+        applyCustomColorsToRoot(DEFAULT_COLOR_SETTINGS);
       }
     } catch {
       // Ignore storage read errors
@@ -132,6 +181,29 @@ export default function HomePage() {
     }
   }
 
+  function handleUpdateColorSettings(patch: Partial<CustomColorSettings>) {
+    setColorSettings((prev) => {
+      const next = { ...prev, ...patch };
+      applyCustomColorsToRoot(next);
+      try {
+        window.localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }
+
+  function handleResetColors() {
+    setColorSettings(DEFAULT_COLOR_SETTINGS);
+    applyCustomColorsToRoot(DEFAULT_COLOR_SETTINGS);
+    try {
+      window.localStorage.removeItem(COLORS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   function handleModeChange(nextMode: TutorMode) {
     if (nextMode === tutorMode) return;
     setTutorMode(nextMode);
@@ -152,6 +224,24 @@ export default function HomePage() {
       if (!prev.trim()) return snippet.trimStart();
       return `${prev}${prev.endsWith('\n') ? '' : '\n'}${snippet.trimStart()}`;
     });
+  }
+
+  function handleAssistantAction(target: AssistantActionTarget) {
+    if (target === 'tab:tutor') setActiveTab('tutor');
+    else if (target === 'tab:visualizer') setActiveTab('visualizer');
+    else if (target === 'tab:reviews') setActiveTab('reviews');
+    else if (target === 'mode:binary_search') {
+      handleModeChange('binary_search');
+      setActiveTab('tutor');
+    } else if (target === 'mode:general_coding') {
+      handleModeChange('general_coding');
+      setActiveTab('tutor');
+    } else if (target === 'theme:toggle') {
+      toggleTheme();
+    } else if (target === 'panel:colors') {
+      setColorStudioOpen(true);
+      setSidebarOpen(true);
+    }
   }
 
   async function sendTutorRequest(
@@ -258,6 +348,11 @@ export default function HomePage() {
         onToggleTheme={toggleTheme}
         accent={accent}
         onSelectAccent={handleSelectAccent}
+        colorSettings={colorSettings}
+        onUpdateColorSettings={handleUpdateColorSettings}
+        onResetColors={handleResetColors}
+        colorStudioOpen={colorStudioOpen}
+        onToggleColorStudio={() => setColorStudioOpen((o) => !o)}
         onStartNewRun={handleStartNewRun}
       />
 
@@ -301,29 +396,28 @@ export default function HomePage() {
                   type="button"
                   role="tab"
                   className="nav-tab"
+                  aria-selected={activeTab === 'visualizer'}
+                  onClick={() => setActiveTab('visualizer')}
+                >
+                  Code Visualizer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
                   aria-selected={activeTab === 'reviews'}
                   onClick={() => setActiveTab('reviews')}
                 >
-                  Learning Reviews ({reviewRecords.length})
+                  Reviews ({reviewRecords.length})
                 </button>
               </nav>
 
-              <button
-                type="button"
-                className="theme-toggle-btn"
-                aria-pressed={theme === 'black'}
-                aria-label="Switch between Light and Pure Black theme"
-                onClick={toggleTheme}
-              >
-                {theme === 'light'
-                  ? 'Switch to Black Theme'
-                  : 'Switch to Light Theme'}
-              </button>
+              <ThemeIconButton theme={theme} onToggle={toggleTheme} />
             </div>
           </header>
 
           <main>
-            {activeTab === 'tutor' ? (
+            {activeTab === 'tutor' && (
               <>
                 <div className="mode-bar">
                   <div
@@ -374,7 +468,7 @@ export default function HomePage() {
 
                 <div className="workspace-grid">
                   <section
-                    className="card card-accent-top"
+                    className="card card-accent-top panel-tutor"
                     aria-labelledby="tutor-dialogue-heading"
                   >
                     <div
@@ -580,7 +674,7 @@ export default function HomePage() {
 
                         {!runState.workedSolutionShown && (
                           <details className="concept-details">
-                            <summary>View Reference Solution</summary>
+                            <summary>View Full Reference Solution</summary>
                             <pre
                               style={{
                                 whiteSpace: 'pre-wrap',
@@ -595,13 +689,20 @@ export default function HomePage() {
                           </details>
                         )}
 
-                        <div style={{ marginTop: '1rem' }}>
+                        <div className="btn-group" style={{ marginTop: '1rem' }}>
                           <button
                             type="button"
                             className="btn btn-primary"
                             onClick={handleStartNewRun}
                           >
                             Start New Run
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => setActiveTab('visualizer')}
+                          >
+                            Open Code Visualizer &amp; Full Understanding
                           </button>
                         </div>
                       </section>
@@ -611,7 +712,11 @@ export default function HomePage() {
                   )}
                 </div>
               </>
-            ) : (
+            )}
+
+            {activeTab === 'visualizer' && <CodeVisualizer />}
+
+            {activeTab === 'reviews' && (
               <LearningReviews
                 records={reviewRecords}
                 onClearHistory={handleClearHistory}
@@ -620,6 +725,8 @@ export default function HomePage() {
           </main>
         </div>
       </div>
+
+      <FeatureAssistantBot onExecuteAction={handleAssistantAction} />
     </div>
   );
 }

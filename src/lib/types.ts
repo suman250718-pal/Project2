@@ -4,6 +4,79 @@ export type ThemeMode = 'light' | 'black';
 
 export type AccentColor = 'indigo' | 'emerald' | 'violet' | 'sunset' | 'cyan';
 
+export type BgComboId =
+  | 'ocean'
+  | 'aurora'
+  | 'mint'
+  | 'sunset'
+  | 'neon'
+  | 'clean';
+
+export interface CustomColorSettings {
+  bgCombo: BgComboId;
+  sidebarBg: string;
+  practiceBg: string;
+  tutorBg: string;
+  visualizerBg: string;
+  textColor: string;
+  headingColor: string;
+  accentColor: string;
+}
+
+export type VisualizerAlgorithmId =
+  | 'binary_search'
+  | 'two_sum'
+  | 'valid_parentheses'
+  | 'bubble_sort';
+
+export interface VisualizerStep {
+  stepNumber: number;
+  activeLine: number;
+  title: string;
+  explanation: string;
+  variables: Record<string, string>;
+  items: Array<{
+    label: string;
+    value: string;
+    state: 'default' | 'active' | 'highlight' | 'found' | 'eliminated';
+  }>;
+  auxItems?: Array<{ key: string; value: string }>;
+}
+
+export interface VisualizerProgram {
+  id: VisualizerAlgorithmId;
+  name: string;
+  subtitle: string;
+  codeLines: readonly string[];
+  steps: VisualizerStep[];
+  fullUnderstanding: {
+    whyItWorks: string;
+    timeComplexity: string;
+    spaceComplexity: string;
+    edgeCases: readonly string[];
+    pitfalls: readonly string[];
+  };
+}
+
+export type AssistantActionTarget =
+  | 'tab:tutor'
+  | 'tab:visualizer'
+  | 'tab:reviews'
+  | 'mode:binary_search'
+  | 'mode:general_coding'
+  | 'theme:toggle'
+  | 'panel:colors';
+
+export interface AppFeatureEntry {
+  id: string;
+  title: string;
+  keywords: readonly string[];
+  description: string;
+  howToUse: string;
+  actionLabel?: string;
+  actionTarget?: AssistantActionTarget;
+}
+
 export type UnderstandingLabel =
   | 'Demonstrated Understanding'
   | 'Developing'

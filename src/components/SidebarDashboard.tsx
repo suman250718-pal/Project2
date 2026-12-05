@@ -1,10 +1,13 @@
 'use client';
 
+import { ThemeIconButton } from '@/components/ThemeIconButton';
 import { MAX_HINTS, MAX_TURNS } from '@/lib/conceptCard';
 import { summarizeRunsForPeriod } from '@/lib/reviewStorage';
 import type {
   AccentColor,
   AnonymousRunRecord,
+  BgComboId,
+  CustomColorSettings,
   RunState,
   ThemeMode,
   TutorMode,
@@ -13,8 +16,8 @@ import type {
 interface SidebarDashboardProps {
   isOpen: boolean;
   onClose: () => void;
-  activeTab: 'tutor' | 'reviews';
-  onSelectTab: (tab: 'tutor' | 'reviews') => void;
+  activeTab: 'tutor' | 'visualizer' | 'reviews';
+  onSelectTab: (tab: 'tutor' | 'visualizer' | 'reviews') => void;
   tutorMode: TutorMode;
   onSelectMode: (mode: TutorMode) => void;
   runState: RunState;
@@ -23,6 +26,11 @@ interface SidebarDashboardProps {
   onToggleTheme: () => void;
   accent: AccentColor;
   onSelectAccent: (accent: AccentColor) => void;
+  colorSettings: CustomColorSettings;
+  onUpdateColorSettings: (patch: Partial<CustomColorSettings>) => void;
+  onResetColors: () => void;
+  colorStudioOpen: boolean;
+  onToggleColorStudio: () => void;
   onStartNewRun: () => void;
 }
 
@@ -32,6 +40,15 @@ const ACCENT_OPTIONS: ReadonlyArray<{ id: AccentColor; label: string }> = [
   { id: 'violet', label: 'Violet' },
   { id: 'sunset', label: 'Sunset' },
   { id: 'cyan', label: 'Cyan' },
+];
+
+const BG_COMBOS: ReadonlyArray<{ id: BgComboId; label: string }> = [
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'aurora', label: 'Aurora' },
+  { id: 'mint', label: 'Mint' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'neon', label: 'Neon' },
+  { id: 'clean', label: 'Clean' },
 ];
 
 export function SidebarDashboard({
@@ -47,6 +64,11 @@ export function SidebarDashboard({
   onToggleTheme,
   accent,
   onSelectAccent,
+  colorSettings,
+  onUpdateColorSettings,
+  onResetColors,
+  colorStudioOpen,
+  onToggleColorStudio,
   onStartNewRun,
 }: SidebarDashboardProps) {
   const maxAllowedHints = runState.clarificationUsed ? 1 : MAX_HINTS;
@@ -72,7 +94,7 @@ export function SidebarDashboard({
               AI
             </span>
             <div>
-              <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--heading-color)' }}>
                 Learning Companion
               </div>
               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
@@ -107,6 +129,18 @@ export function SidebarDashboard({
               <span className="count-pill">
                 {runState.status === 'active' ? 'Live' : 'Done'}
               </span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-nav-btn"
+              aria-current={activeTab === 'visualizer' ? 'page' : undefined}
+              onClick={() => {
+                onSelectTab('visualizer');
+                onClose();
+              }}
+            >
+              <span>Code Visualizer</span>
+              <span className="count-pill">4 Algos</span>
             </button>
             <button
               type="button"
@@ -228,17 +262,18 @@ export function SidebarDashboard({
           </button>
         </section>
 
-        <section className="sidebar-section" aria-label="Appearance and colors">
-          <h2 className="sidebar-section-title">Colors &amp; Theme</h2>
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            style={{ width: '100%' }}
-            aria-pressed={theme === 'black'}
-            onClick={onToggleTheme}
+        <section className="sidebar-section" aria-label="Color Studio and theme">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.4rem',
+            }}
           >
-            {theme === 'light' ? 'Switch to Black Theme' : 'Switch to Light Theme'}
-          </button>
+            <h2 className="sidebar-section-title">Color Studio</h2>
+            <ThemeIconButton theme={theme} onToggle={onToggleTheme} compact />
+          </div>
 
           <div
             className="swatch-row"
@@ -259,17 +294,140 @@ export function SidebarDashboard({
               </button>
             ))}
           </div>
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Background Combination
+          </div>
+          <div
+            className="bg-combo-grid"
+            role="group"
+            aria-label="Background color combinations"
+          >
+            {BG_COMBOS.map((combo) => (
+              <button
+                key={combo.id}
+                type="button"
+                className={`bg-combo-btn bg-combo--${combo.id}`}
+                aria-pressed={colorSettings.bgCombo === combo.id}
+                onClick={() => onUpdateColorSettings({ bgCombo: combo.id })}
+              >
+                {combo.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="sidebar-nav-btn"
+            style={{ minHeight: '38px', fontSize: '0.82rem', padding: '0.4rem 0.6rem' }}
+            aria-expanded={colorStudioOpen}
+            onClick={onToggleColorStudio}
+          >
+            <span>Manual Panel &amp; Text Colors</span>
+            <span>{colorStudioOpen ? '−' : '+'}</span>
+          </button>
+
+          {colorStudioOpen && (
+            <div className="color-picker-grid">
+              <label className="color-picker-row">
+                <span>Sidebar Panel</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Sidebar panel color"
+                  value={colorSettings.sidebarBg || '#ffffff'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ sidebarBg: e.target.value })
+                  }
+                />
+              </label>
+              <label className="color-picker-row">
+                <span>Practice Panel</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Practice panel color"
+                  value={colorSettings.practiceBg || '#ffffff'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ practiceBg: e.target.value })
+                  }
+                />
+              </label>
+              <label className="color-picker-row">
+                <span>Tutor Chat Panel</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Tutor chat panel color"
+                  value={colorSettings.tutorBg || '#ffffff'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ tutorBg: e.target.value })
+                  }
+                />
+              </label>
+              <label className="color-picker-row">
+                <span>Visualizer Panel</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Visualizer panel color"
+                  value={colorSettings.visualizerBg || '#ffffff'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ visualizerBg: e.target.value })
+                  }
+                />
+              </label>
+              <label className="color-picker-row">
+                <span>Body Text Color</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Body text color"
+                  value={colorSettings.textColor || '#0f172a'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ textColor: e.target.value })
+                  }
+                />
+              </label>
+              <label className="color-picker-row">
+                <span>Heading Color</span>
+                <input
+                  type="color"
+                  className="color-input"
+                  aria-label="Heading text color"
+                  value={colorSettings.headingColor || '#0f172a'}
+                  onChange={(e) =>
+                    onUpdateColorSettings({ headingColor: e.target.value })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: '36px', fontSize: '0.8rem', padding: '0.35rem' }}
+                onClick={onResetColors}
+              >
+                Reset Custom Colors
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="sidebar-section" aria-label="Local weekly snapshot">
           <h2 className="sidebar-section-title">This Week (Local)</h2>
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
             <div>
-              Runs logged: <strong style={{ color: 'var(--text)' }}>{weeklySummary.totalRuns}</strong>
+              Runs logged:{' '}
+              <strong style={{ color: 'var(--text)' }}>
+                {weeklySummary.totalRuns}
+              </strong>
             </div>
             {latestRun ? (
               <div style={{ marginTop: '0.25rem' }}>
-                Latest: <strong style={{ color: 'var(--text)' }}>{latestRun.understandingLabel}</strong>
+                Latest:{' '}
+                <strong style={{ color: 'var(--text)' }}>
+                  {latestRun.understandingLabel}
+                </strong>
               </div>
             ) : (
               <div style={{ marginTop: '0.25rem' }}>
