@@ -140,7 +140,7 @@ export function SidebarDashboard({
               }}
             >
               <span>Code Visualizer</span>
-              <span className="count-pill">4 Algos</span>
+              <span className="count-pill">Memory + 5</span>
             </button>
             <button
               type="button"

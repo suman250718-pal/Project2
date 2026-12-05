@@ -1,20 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { POST as assistantPost } from '@/app/api/assistant/route';
 import { searchAppFeatures } from '@/lib/appFeatureGuide';
-import { buildVisualizerProgram } from '@/lib/visualizerEngine';
+import {
+  buildVisualizerProgram,
+  createInitialSandboxState,
+  getSandboxMemorySnapshot,
+  sandboxAllocHeapObject,
+  sandboxAllocStringLiteral,
+  sandboxNullifyRef,
+  sandboxPopFrame,
+  sandboxPushFrame,
+  sandboxRunGc,
+} from '@/lib/visualizerEngine';
 
-describe('visualizerEngine', () => {
-  it('generates accurate Binary Search trace steps to index 5', () => {
-    const program = buildVisualizerProgram('binary_search', {
+describe('visualizerEngine (Stack, Heap, SCP, Static & Algorithms)', () => {
+  it('models Stack, Heap, SCP pooling, and GC in memory_scp trace', () => {
+    const prog = buildVisualizerProgram('memory_scp', { literalInput: 'code' });
+    // Step 2: s1 and s2 share 0xSCP1
+    const step2 = prog.steps[2];
+    expect(step2.memory.scpEntries).toHaveLength(1);
+    expect(step2.memory.scpEntries[0].address).toBe('0xSCP1');
+    expect(step2.memory.scpEntries[0].refCount).toBe(2);
+
+    // Final step: GC swept heap objects, SCP entry remains alive
+    const last = prog.steps[prog.steps.length - 1];
+    expect(last.memory.heapObjects).toHaveLength(0);
+    expect(last.memory.scpEntries).toHaveLength(1);
+  });
+
+  it('pushes and unwinds Call Stack frames in recursion_stack trace', () => {
+    const prog = buildVisualizerProgram('recursion_stack', { depthInput: '3' });
+    // Step 2 has factorial(3), factorial(2), factorial(1) on stack
+    expect(prog.steps[2].memory.stackFrames).toHaveLength(3);
+    const last = prog.steps[prog.steps.length - 1];
+    expect(last.variables.returnVal).toBe('6');
+  });
+
+  it('generates Binary Search, Two Sum, and Valid Parentheses traces with memory snapshots', () => {
+    const bs = buildVisualizerProgram('binary_search', {
       arrayInput: '3, 8, 12, 17, 23, 31, 38, 42, 56',
       targetInput: '31',
     });
-    const last = program.steps[program.steps.length - 1];
-    expect(last.variables.result).toBe('5');
-    expect(program.fullUnderstanding.timeComplexity).toContain('O(log n)');
-  });
+    const bsLast = bs.steps[bs.steps.length - 1];
+    expect(bsLast.variables.result).toBe('5');
+    expect(bsLast.memory.heapObjects[0].address).toBe('0x1A0');
 
-  it('generates Two Sum, Valid Parentheses, and Bubble Sort traces', () => {
     const twoSum = buildVisualizerProgram('two_sum', {
       arrayInput: '2, 7, 11, 15',
       targetInput: '9',
@@ -25,13 +55,33 @@ describe('visualizerEngine', () => {
       bracketInput: '{[()]}',
     });
     expect(parens.steps[parens.steps.length - 1].variables.result).toBe('true');
+    expect(parens.steps[0].memory.scpEntries[0].address).toBe('0xSCP1');
+  });
 
-    const sort = buildVisualizerProgram('bubble_sort', {
-      arrayInput: '5, 1, 4, 2',
-    });
-    expect(sort.steps[sort.steps.length - 1].variables.result).toBe(
-      '[1, 2, 4, 5]'
-    );
+  it('supports interactive Memory Sandbox allocations, SCP pooling, frame pop, and GC sweep', () => {
+    let sb = createInitialSandboxState();
+    sb = sandboxAllocStringLiteral(sb, 'a', 'java');
+    sb = sandboxAllocStringLiteral(sb, 'b', 'java');
+    sb = sandboxAllocHeapObject(sb, 'obj', 'User', '{id:1}');
+    let snap = getSandboxMemorySnapshot(sb);
+    expect(snap.scpEntries).toHaveLength(1);
+    expect(snap.scpEntries[0].refCount).toBe(2);
+    expect(snap.heapObjects).toHaveLength(1);
+    expect(snap.heapObjects[0].refCount).toBe(1);
+
+    // Nullify obj -> becomes GC eligible -> GC sweeps it
+    sb = sandboxNullifyRef(sb, 'obj');
+    snap = getSandboxMemorySnapshot(sb);
+    expect(snap.heapObjects[0].state).toBe('gc_eligible');
+    sb = sandboxRunGc(sb);
+    snap = getSandboxMemorySnapshot(sb);
+    expect(snap.heapObjects).toHaveLength(0);
+
+    // Push & pop stack frame
+    sb = sandboxPushFrame(sb, 'helper');
+    expect(sb.frames).toHaveLength(2);
+    sb = sandboxPopFrame(sb);
+    expect(sb.frames).toHaveLength(1);
   });
 });
 

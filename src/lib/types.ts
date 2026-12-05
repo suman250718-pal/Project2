@@ -24,10 +24,55 @@ export interface CustomColorSettings {
 }
 
 export type VisualizerAlgorithmId =
+  | 'memory_scp'
+  | 'recursion_stack'
   | 'binary_search'
   | 'two_sum'
-  | 'valid_parentheses'
-  | 'bubble_sort';
+  | 'valid_parentheses';
+
+export interface StackSlot {
+  name: string;
+  type: 'primitive' | 'reference';
+  value: string;
+  targetAddress?: string; // e.g., 0x1A0 or 0xSCP1
+}
+
+export interface StackFrame {
+  id: string;
+  functionName: string;
+  status: 'active' | 'waiting' | 'returning';
+  returnAddress: string;
+  slots: StackSlot[];
+}
+
+export interface HeapObject {
+  address: string;
+  typeLabel: string;
+  valuePreview: string;
+  refCount: number;
+  scpLink?: string;
+  state: 'live' | 'active' | 'gc_eligible';
+}
+
+export interface ScpEntry {
+  address: string;
+  literalValue: string;
+  refCount: number;
+  state: 'live' | 'active';
+}
+
+export interface StaticEntry {
+  name: string;
+  value: string;
+}
+
+export interface MemorySnapshot {
+  pcLine: number;
+  stackFrames: StackFrame[];
+  heapObjects: HeapObject[];
+  scpEntries: ScpEntry[];
+  staticArea: StaticEntry[];
+}
 
 export interface VisualizerStep {
   stepNumber: number;
@@ -41,6 +86,7 @@ export interface VisualizerStep {
     state: 'default' | 'active' | 'highlight' | 'found' | 'eliminated';
   }>;
   auxItems?: Array<{ key: string; value: string }>;
+  memory: MemorySnapshot;
 }
 
 export interface VisualizerProgram {
