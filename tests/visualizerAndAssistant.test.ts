@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { POST as assistantPost } from '@/app/api/assistant/route';
 import { searchAppFeatures } from '@/lib/appFeatureGuide';
+import { traceCustomCode } from '@/lib/customCodeTracer';
 import {
   buildVisualizerProgram,
   createInitialSandboxState,
@@ -82,6 +83,42 @@ describe('visualizerEngine (Stack, Heap, SCP, Static & Algorithms)', () => {
     expect(sb.frames).toHaveLength(2);
     sb = sandboxPopFrame(sb);
     expect(sb.frames).toHaveLength(1);
+  });
+
+  it('traces arbitrary edited Java, Python, and JavaScript code safely', () => {
+    const javaProg = traceCustomCode(`
+      static int count = 0;
+      void main() {
+        String a = "dev";
+        String b = "dev";
+        String c = new String("dev");
+        c = c.intern();
+        System.gc();
+      }
+    `);
+    const lastJava = javaProg.steps[javaProg.steps.length - 1];
+    expect(lastJava.memory.staticArea.some((s) => s.name === 'count')).toBe(true);
+    expect(lastJava.memory.scpEntries).toHaveLength(1);
+    expect(lastJava.memory.scpEntries[0].refCount).toBe(3);
+    expect(lastJava.memory.heapObjects).toHaveLength(0);
+
+    const pyProg = traceCustomCode(`
+def calc():
+  nums = [4, 8, 15]
+  total = 0
+  for i in range(3):
+    total += 5
+  return total
+`);
+    const lastPy = pyProg.steps[pyProg.steps.length - 1];
+    expect(lastPy.variables.return).toBe('15');
+
+    const jsProg = traceCustomCode(`
+let low = 0;
+let high = 8;
+let mid = Math.floor((low + high) / 2);
+`);
+    expect(jsProg.steps[jsProg.steps.length - 1].variables.mid).toBe('4');
   });
 });
 

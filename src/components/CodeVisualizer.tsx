@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MemoryArchitectureView } from '@/components/MemoryArchitectureView';
+import { traceCustomCode } from '@/lib/customCodeTracer';
 import type { VisualizerAlgorithmId } from '@/lib/types';
 import {
   buildVisualizerProgram,
@@ -23,26 +24,66 @@ const ALGORITHMS: ReadonlyArray<{ id: VisualizerAlgorithmId; label: string }> = 
   { id: 'valid_parentheses', label: 'Valid Parentheses' },
 ];
 
+const CUSTOM_STARTERS: ReadonlyArray<{ label: string; code: string }> = [
+  {
+    label: 'Custom Java / SCP + GC',
+    code: [
+      'static int count = 0;',
+      'void main() {',
+      '  String a = "dev";',
+      '  String b = "dev";',
+      '  String c = new String("dev");',
+      '  int[] nums = [10, 20, 30];',
+      '  c = c.intern();',
+      '  nums = null;',
+      '  System.gc();',
+      '}',
+    ].join('\n'),
+  },
+  {
+    label: 'Custom Python Loop + List',
+    code: [
+      'def sum_list():',
+      '  nums = [4, 8, 15, 16]',
+      '  total = 0',
+      '  for i in range(4):',
+      '    total += 5',
+      '  label = "done"',
+      '  print(total)',
+      '  return total',
+    ].join('\n'),
+  },
+  {
+    label: 'Custom JS Variables',
+    code: [
+      'function traceDemo() {',
+      '  let low = 0;',
+      '  let high = 8;',
+      '  let mid = Math.floor((low + high) / 2);',
+      '  let arr = [3, 8, 12, 17, 23];',
+      '  let msg = "hello";',
+      '  console.log(mid);',
+      '  return mid;',
+      '}',
+    ].join('\n'),
+  },
+];
+
 export function CodeVisualizer() {
   const [visMode, setVisMode] = useState<'guided' | 'sandbox'>('guided');
   const [algoId, setAlgoId] = useState<VisualizerAlgorithmId>('memory_scp');
+  const [isCustomEdited, setIsCustomEdited] = useState(false);
+  const [editorTab, setEditorTab] = useState<'split' | 'edit' | 'trace'>('split');
+  const [fontSize, setFontSize] = useState(14);
+  const [wrapLines, setWrapLines] = useState(false);
+
   const [arrayInput, setArrayInput] = useState('3, 8, 12, 17, 23, 31, 38, 42, 56');
   const [targetInput, setTargetInput] = useState('31');
   const [bracketInput, setBracketInput] = useState('{[()]}');
   const [literalInput, setLiteralInput] = useState('algo');
   const [depthInput, setDepthInput] = useState('4');
-  const [stepIdx, setStepIdx] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [speedMs, setSpeedMs] = useState(1150);
-  const [breakpoints, setBreakpoints] = useState<number[]>([]);
 
-  // Interactive Memory Sandbox state
-  const [sandbox, setSandbox] = useState(() => createInitialSandboxState());
-  const [sbVarName, setSbVarName] = useState('s1');
-  const [sbValue, setSbValue] = useState('hello');
-  const [sbFrameName, setSbFrameName] = useState('compute');
-
-  const program = useMemo(
+  const presetProgram = useMemo(
     () =>
       buildVisualizerProgram(algoId, {
         arrayInput,
@@ -54,7 +95,37 @@ export function CodeVisualizer() {
     [algoId, arrayInput, targetInput, bracketInput, literalInput, depthInput]
   );
 
-  const clampedStep = Math.min(stepIdx, program.steps.length - 1);
+  const [codeText, setCodeText] = useState(() =>
+    presetProgram.codeLines.join('\n')
+  );
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [stepIdx, setStepIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speedMs, setSpeedMs] = useState(1150);
+  const [breakpoints, setBreakpoints] = useState<number[]>([]);
+
+  // Interactive Memory Sandbox state
+  const [sandbox, setSandbox] = useState(() => createInitialSandboxState());
+  const [sbVarName, setSbVarName] = useState('s1');
+  const [sbValue, setSbValue] = useState('hello');
+  const [sbFrameName, setSbFrameName] = useState('compute');
+
+  // Keep preset code synchronized when user has NOT manually edited
+  useEffect(() => {
+    if (!isCustomEdited) {
+      setCodeText(presetProgram.codeLines.join('\n'));
+    }
+  }, [presetProgram, isCustomEdited]);
+
+  const program = useMemo(() => {
+    if (isCustomEdited) {
+      return traceCustomCode(codeText);
+    }
+    return presetProgram;
+  }, [isCustomEdited, codeText, presetProgram]);
+
+  const clampedStep = Math.min(stepIdx, Math.max(0, program.steps.length - 1));
   const currentStep = program.steps[clampedStep];
   const sandboxMemory = useMemo(
     () => getSandboxMemorySnapshot(sandbox),
@@ -85,6 +156,7 @@ export function CodeVisualizer() {
   }, [isPlaying, clampedStep, program.steps, speedMs, breakpoints]);
 
   function selectAlgorithm(nextId: VisualizerAlgorithmId) {
+    setIsCustomEdited(false);
     setAlgoId(nextId);
     if (nextId === 'binary_search') {
       setArrayInput('3, 8, 12, 17, 23, 31, 38, 42, 56');
@@ -95,6 +167,30 @@ export function CodeVisualizer() {
     }
   }
 
+  function handleCodeChange(nextCode: string) {
+    setIsCustomEdited(true);
+    setCodeText(nextCode);
+    setIsPlaying(false);
+    setStepIdx(0);
+  }
+
+  function handleEditorKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const target = e.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const updated = `${codeText.slice(0, start)}  ${codeText.slice(end)}`;
+      handleCodeChange(updated);
+      requestAnimationFrame(() => {
+        if (editorRef.current) {
+          editorRef.current.selectionStart = start + 2;
+          editorRef.current.selectionEnd = start + 2;
+        }
+      });
+    }
+  }
+
   function toggleBreakpoint(lineIdx: number) {
     setBreakpoints((prev) =>
       prev.includes(lineIdx)
@@ -102,6 +198,8 @@ export function CodeVisualizer() {
         : [...prev, lineIdx]
     );
   }
+
+  const editorLineCount = Math.max(1, codeText.split('\n').length);
 
   return (
     <div className="workspace-grid">
@@ -127,7 +225,7 @@ export function CodeVisualizer() {
               aria-selected={visMode === 'guided'}
               onClick={() => setVisMode('guided')}
             >
-              Guided Traces
+              Editable Code &amp; Trace
             </button>
             <button
               type="button"
@@ -144,130 +242,125 @@ export function CodeVisualizer() {
         {visMode === 'guided' ? (
           <>
             <p className="brand-subtitle" style={{ marginBottom: '0.75rem' }}>
-              {program.subtitle}. Click any code line to set a red breakpoint, drag the timeline slider, or tap memory addresses to trace pointers across Stack, Heap, and SCP.
+              Edit or paste <strong>any code</strong> (JavaScript, Python, Java, C++, or pseudocode) right in the editor below, or load a preset trace. Click any line in the trace view to toggle a breakpoint.
             </p>
 
             <div
               className="example-chips"
               role="group"
-              aria-label="Choose algorithm or memory trace"
+              aria-label="Preset traces"
             >
               {ALGORITHMS.map((alg) => (
                 <button
                   key={alg.id}
                   type="button"
                   className={`example-chip ${
-                    algoId === alg.id ? 'example-chip--selected' : ''
+                    !isCustomEdited && algoId === alg.id
+                      ? 'example-chip--selected'
+                      : ''
                   }`}
-                  aria-pressed={algoId === alg.id}
+                  aria-pressed={!isCustomEdited && algoId === alg.id}
                   onClick={() => selectAlgorithm(alg.id)}
                 >
                   {alg.label}
                 </button>
               ))}
+              {CUSTOM_STARTERS.map((starter) => (
+                <button
+                  key={starter.label}
+                  type="button"
+                  className="example-chip"
+                  onClick={() => {
+                    handleCodeChange(starter.code);
+                    setEditorTab('split');
+                  }}
+                >
+                  {starter.label}
+                </button>
+              ))}
             </div>
 
-            <div className="visualizer-inputs">
-              {algoId === 'memory_scp' && (
-                <div>
-                  <label htmlFor="vis-literal" className="composer-label">
-                    String literal in SCP
-                  </label>
-                  <input
-                    id="vis-literal"
-                    type="text"
-                    className="composer-input"
-                    value={literalInput}
-                    onChange={(e) => setLiteralInput(e.target.value.slice(0, 16))}
-                    placeholder="algo"
-                  />
-                </div>
-              )}
-
-              {algoId === 'recursion_stack' && (
-                <div>
-                  <label htmlFor="vis-depth" className="composer-label">
-                    Recursion n (1 to 5)
-                  </label>
-                  <input
-                    id="vis-depth"
-                    type="number"
-                    min={1}
-                    max={5}
-                    className="composer-input"
-                    value={depthInput}
-                    onChange={(e) => setDepthInput(e.target.value)}
-                  />
-                </div>
-              )}
-
-              {algoId === 'valid_parentheses' && (
-                <div>
-                  <label htmlFor="vis-brackets" className="composer-label">
-                    Brackets string (max 12 chars)
-                  </label>
-                  <input
-                    id="vis-brackets"
-                    type="text"
-                    className="composer-input"
-                    value={bracketInput}
-                    onChange={(e) => setBracketInput(e.target.value)}
-                    placeholder="{[()]}"
-                  />
-                </div>
-              )}
-
-              {(algoId === 'binary_search' || algoId === 'two_sum') && (
-                <>
+            {!isCustomEdited && (
+              <div className="visualizer-inputs">
+                {algoId === 'memory_scp' && (
                   <div>
-                    <label htmlFor="vis-array" className="composer-label">
-                      Numbers (comma-separated, up to 10)
+                    <label htmlFor="vis-literal" className="composer-label">
+                      String literal in SCP
                     </label>
                     <input
-                      id="vis-array"
+                      id="vis-literal"
                       type="text"
                       className="composer-input"
-                      value={arrayInput}
-                      onChange={(e) => setArrayInput(e.target.value)}
+                      value={literalInput}
+                      onChange={(e) => setLiteralInput(e.target.value.slice(0, 16))}
+                      placeholder="algo"
                     />
                   </div>
+                )}
+
+                {algoId === 'recursion_stack' && (
                   <div>
-                    <label htmlFor="vis-target" className="composer-label">
-                      Target value
+                    <label htmlFor="vis-depth" className="composer-label">
+                      Recursion n (1 to 5)
                     </label>
                     <input
-                      id="vis-target"
+                      id="vis-depth"
                       type="number"
+                      min={1}
+                      max={5}
                       className="composer-input"
-                      value={targetInput}
-                      onChange={(e) => setTargetInput(e.target.value)}
+                      value={depthInput}
+                      onChange={(e) => setDepthInput(e.target.value)}
                     />
                   </div>
-                </>
-              )}
+                )}
 
-              <div>
-                <label className="composer-label">Playback Speed</label>
-                <div className="example-chips" style={{ margin: '0.25rem 0 0' }}>
-                  {[
-                    { label: '0.5x', ms: 1800 },
-                    { label: '1x', ms: 1150 },
-                    { label: '2x', ms: 550 },
-                  ].map((sp) => (
-                    <button
-                      key={sp.label}
-                      type="button"
-                      className={`example-chip ${
-                        speedMs === sp.ms ? 'example-chip--selected' : ''
-                      }`}
-                      onClick={() => setSpeedMs(sp.ms)}
-                    >
-                      {sp.label}
-                    </button>
-                  ))}
-                </div>
+                {algoId === 'valid_parentheses' && (
+                  <div>
+                    <label htmlFor="vis-brackets" className="composer-label">
+                      Brackets string (max 12 chars)
+                    </label>
+                    <input
+                      id="vis-brackets"
+                      type="text"
+                      className="composer-input"
+                      value={bracketInput}
+                      onChange={(e) => setBracketInput(e.target.value)}
+                      placeholder="{[()]}"
+                    />
+                  </div>
+                )}
+
+                {(algoId === 'binary_search' || algoId === 'two_sum') && (
+                  <>
+                    <div>
+                      <label htmlFor="vis-array" className="composer-label">
+                        Numbers (comma-separated, up to 10)
+                      </label>
+                      <input
+                        id="vis-array"
+                        type="text"
+                        className="composer-input"
+                        value={arrayInput}
+                        onChange={(e) => setArrayInput(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="vis-target" className="composer-label">
+                        Target value
+                      </label>
+                      <input
+                        id="vis-target"
+                        type="number"
+                        className="composer-input"
+                        value={targetInput}
+                        onChange={(e) => setTargetInput(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
+            )}
 
             <div
               className="replay-controls"
@@ -319,6 +412,27 @@ export function CodeVisualizer() {
               >
                 Step Next
               </button>
+
+              <div className="example-chips" style={{ margin: 0 }}>
+                {[
+                  { label: '0.5x', ms: 1800 },
+                  { label: '1x', ms: 1150 },
+                  { label: '2x', ms: 550 },
+                ].map((sp) => (
+                  <button
+                    key={sp.label}
+                    type="button"
+                    className={`example-chip ${
+                      speedMs === sp.ms ? 'example-chip--selected' : ''
+                    }`}
+                    style={{ minHeight: '34px' }}
+                    onClick={() => setSpeedMs(sp.ms)}
+                  >
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
+
               <span className="status-pill">
                 Step {clampedStep + 1} / {program.steps.length}
               </span>
@@ -332,7 +446,7 @@ export function CodeVisualizer() {
                 id="vis-scrubber"
                 type="range"
                 min={0}
-                max={program.steps.length - 1}
+                max={Math.max(0, program.steps.length - 1)}
                 value={clampedStep}
                 className="scrubber-slider"
                 aria-label="Scrub through execution steps"
@@ -343,90 +457,231 @@ export function CodeVisualizer() {
               />
             </div>
 
-            <div className="visualizer-split">
-              <div className="code-panel" aria-label="Interactive code lines (click to toggle breakpoints)">
-                <div
-                  style={{
-                    fontSize: '0.72rem',
-                    opacity: 0.75,
-                    padding: '0 0.6rem 0.35rem',
-                  }}
+            {/* Code Area View Mode + Comfortable Editor */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                marginBottom: '0.65rem',
+              }}
+            >
+              <div className="nav-tabs" role="tablist" aria-label="Code panel view">
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={editorTab === 'split'}
+                  onClick={() => setEditorTab('split')}
                 >
-                  Tap any line to toggle a breakpoint ({breakpoints.length} active)
-                </div>
-                {program.codeLines.map((line, lineIdx) => {
-                  const hasBp = breakpoints.includes(lineIdx);
-                  return (
-                    <div
-                      key={lineIdx}
-                      role="button"
-                      tabIndex={0}
-                      className={`code-line code-line--clickable ${
-                        currentStep.activeLine === lineIdx ? 'code-line--active' : ''
-                      }`}
-                      onClick={() => toggleBreakpoint(lineIdx)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          toggleBreakpoint(lineIdx);
+                  Split (Edit + Trace)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={editorTab === 'edit'}
+                  onClick={() => setEditorTab('edit')}
+                >
+                  Full Code Editor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={editorTab === 'trace'}
+                  onClick={() => setEditorTab('trace')}
+                >
+                  Breakpoints &amp; Trace
+                </button>
+              </div>
+              {isCustomEdited && (
+                <span className="status-pill">
+                  Custom Code Mode Active (auto-tracing {editorLineCount} lines)
+                </span>
+              )}
+            </div>
+
+            <div
+              className="visualizer-split"
+              style={{
+                gridTemplateColumns:
+                  editorTab === 'split' ? undefined : '1fr',
+              }}
+            >
+              {(editorTab === 'split' || editorTab === 'edit') && (
+                <div className="code-editor-wrapper">
+                  <div className="code-editor-toolbar">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <strong>Code Editor</strong>
+                      <span style={{ opacity: 0.75 }}>
+                        ({editorLineCount} lines • Tab = 2 spaces)
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <button
+                        type="button"
+                        className="code-toolbar-btn"
+                        aria-label="Decrease editor font size"
+                        onClick={() => setFontSize((f) => Math.max(12, f - 1))}
+                      >
+                        A-
+                      </button>
+                      <button
+                        type="button"
+                        className="code-toolbar-btn"
+                        aria-label="Increase editor font size"
+                        onClick={() => setFontSize((f) => Math.min(18, f + 1))}
+                      >
+                        A+
+                      </button>
+                      <button
+                        type="button"
+                        className="code-toolbar-btn"
+                        onClick={() => setWrapLines((w) => !w)}
+                      >
+                        {wrapLines ? 'No Wrap' : 'Wrap'}
+                      </button>
+                      <button
+                        type="button"
+                        className="code-toolbar-btn"
+                        onClick={() =>
+                          handleCodeChange(
+                            '// Type or paste any JS, Python, Java, or C++ code here\nlet x = 10;\nlet msg = "hello";\nlet arr = [1, 2, 3];'
+                          )
                         }
+                      >
+                        Blank Template
+                      </button>
+                    </div>
+                  </div>
+                  <div className="code-editor-body">
+                    <div
+                      className="code-editor-gutter"
+                      style={{ fontSize: `${fontSize}px` }}
+                      aria-hidden="true"
+                    >
+                      {Array.from({ length: editorLineCount }, (_, idx) => (
+                        <div key={idx}>{idx + 1}</div>
+                      ))}
+                    </div>
+                    <textarea
+                      ref={editorRef}
+                      className={`code-editor-textarea ${
+                        wrapLines
+                          ? 'code-editor-textarea--wrap'
+                          : 'code-editor-textarea--nowrap'
+                      }`}
+                      style={{ fontSize: `${fontSize}px` }}
+                      aria-label="Editable code area"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      value={codeText}
+                      onChange={(e) => handleCodeChange(e.target.value)}
+                      onKeyDown={handleEditorKeyDown}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(editorTab === 'split' || editorTab === 'trace') && (
+                <div>
+                  <div
+                    className="code-panel"
+                    aria-label="Interactive code trace lines (click to toggle breakpoints)"
+                    style={{ fontSize: `${Math.max(12, fontSize - 1)}px` }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.72rem',
+                        opacity: 0.75,
+                        padding: '0 0.6rem 0.35rem',
                       }}
                     >
-                      <span
-                        className={`breakpoint-dot ${hasBp ? 'breakpoint-dot--set' : ''}`}
-                        aria-hidden="true"
-                      />
-                      <span className="code-line-num">{lineIdx + 1}</span>
-                      <span>{line}</span>
+                      Execution View — tap any line to set breakpoint ({breakpoints.length} active)
+                    </div>
+                    {program.codeLines.map((line, lineIdx) => {
+                      const hasBp = breakpoints.includes(lineIdx);
+                      return (
+                        <div
+                          key={lineIdx}
+                          role="button"
+                          tabIndex={0}
+                          className={`code-line code-line--clickable ${
+                            currentStep.activeLine === lineIdx
+                              ? 'code-line--active'
+                              : ''
+                          }`}
+                          onClick={() => toggleBreakpoint(lineIdx)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggleBreakpoint(lineIdx);
+                            }
+                          }}
+                        >
+                          <span
+                            className={`breakpoint-dot ${
+                              hasBp ? 'breakpoint-dot--set' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="code-line-num">{lineIdx + 1}</span>
+                          <span>{line}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ marginTop: '0.9rem' }}>
+              <div className="replay-caption" aria-live="polite">
+                <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+                  {currentStep.title}
+                </div>
+                <div>{currentStep.explanation}</div>
+              </div>
+
+              <div className="var-pills" aria-label="Live variables">
+                {Object.entries(currentStep.variables).map(([k, v]) => (
+                  <span key={k} className="var-pill">
+                    {k} = {v}
+                  </span>
+                ))}
+              </div>
+
+              <div
+                className="array-row--auto"
+                role="list"
+                aria-label="Visualized data elements"
+              >
+                {currentStep.items.map((item, idx) => {
+                  const stateClass =
+                    item.state === 'found'
+                      ? 'array-cell--found'
+                      : item.state === 'highlight'
+                        ? 'array-cell--highlight'
+                        : item.state === 'active'
+                          ? 'array-cell--active'
+                          : item.state === 'eliminated'
+                            ? 'array-cell--eliminated'
+                            : '';
+                  return (
+                    <div
+                      key={idx}
+                      role="listitem"
+                      className={`array-cell ${stateClass}`}
+                    >
+                      <span className="array-cell-index">{item.label}</span>
+                      <span className="array-cell-value">{item.value}</span>
                     </div>
                   );
                 })}
-              </div>
-
-              <div>
-                <div className="replay-caption" aria-live="polite">
-                  <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
-                    {currentStep.title}
-                  </div>
-                  <div>{currentStep.explanation}</div>
-                </div>
-
-                <div className="var-pills" aria-label="Live variables">
-                  {Object.entries(currentStep.variables).map(([k, v]) => (
-                    <span key={k} className="var-pill">
-                      {k} = {v}
-                    </span>
-                  ))}
-                </div>
-
-                <div
-                  className="array-row--auto"
-                  role="list"
-                  aria-label="Visualized data elements"
-                >
-                  {currentStep.items.map((item, idx) => {
-                    const stateClass =
-                      item.state === 'found'
-                        ? 'array-cell--found'
-                        : item.state === 'highlight'
-                          ? 'array-cell--highlight'
-                          : item.state === 'active'
-                            ? 'array-cell--active'
-                            : item.state === 'eliminated'
-                              ? 'array-cell--eliminated'
-                              : '';
-                    return (
-                      <div
-                        key={idx}
-                        role="listitem"
-                        className={`array-cell ${stateClass}`}
-                      >
-                        <span className="array-cell-index">{item.label}</span>
-                        <span className="array-cell-value">{item.value}</span>
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
             </div>
 
@@ -441,7 +696,9 @@ export function CodeVisualizer() {
 
             <div className="sandbox-controls-grid">
               <div className="sandbox-action-card">
-                <strong style={{ fontSize: '0.86rem' }}>1. Stack Area (Frames)</strong>
+                <strong style={{ fontSize: '0.86rem' }}>
+                  1. Stack Area (Frames)
+                </strong>
                 <input
                   type="text"
                   className="composer-input"
@@ -455,7 +712,9 @@ export function CodeVisualizer() {
                   <button
                     type="button"
                     className="btn btn-primary replay-step-btn"
-                    onClick={() => setSandbox((s) => sandboxPushFrame(s, sbFrameName))}
+                    onClick={() =>
+                      setSandbox((s) => sandboxPushFrame(s, sbFrameName))
+                    }
                   >
                     + Push Frame
                   </button>
@@ -470,7 +729,9 @@ export function CodeVisualizer() {
               </div>
 
               <div className="sandbox-action-card">
-                <strong style={{ fontSize: '0.86rem' }}>2. String Pool (SCP) vs Heap</strong>
+                <strong style={{ fontSize: '0.86rem' }}>
+                  2. String Pool (SCP) vs Heap
+                </strong>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                   <input
                     type="text"
@@ -524,7 +785,9 @@ export function CodeVisualizer() {
               </div>
 
               <div className="sandbox-action-card">
-                <strong style={{ fontSize: '0.86rem' }}>3. Heap Objects &amp; GC</strong>
+                <strong style={{ fontSize: '0.86rem' }}>
+                  3. Heap Objects &amp; GC
+                </strong>
                 <div className="btn-group">
                   <button
                     type="button"
