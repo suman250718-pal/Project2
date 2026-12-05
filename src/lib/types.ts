@@ -1,3 +1,7 @@
+export type TutorMode = 'binary_search' | 'general_coding';
+
+export type ThemeMode = 'light' | 'black';
+
 export type UnderstandingLabel =
   | 'Demonstrated Understanding'
   | 'Developing'
@@ -11,6 +15,10 @@ export type GapCategory =
   | 'boundary_update_error'
   | 'incomplete_trace'
   | 'termination_or_index_error'
+  | 'problem_decomposition_gap'
+  | 'edge_case_or_constraint_gap'
+  | 'complexity_or_efficiency_gap'
+  | 'syntax_or_logic_bug'
   | 'off_topic_or_non_attempt';
 
 export type TutorAction =
@@ -37,6 +45,7 @@ export interface TutorModelResponse {
   learnerMessage: string;
   evidence: string;
   nextStepHint: string;
+  workedSolution?: string;
 }
 
 export interface TutorMessage {
@@ -56,6 +65,8 @@ export type RunOutcome =
   | 'revealed_after_turn_3';
 
 export interface RunState {
+  mode: TutorMode;
+  problemPrompt: string;
   turnCount: number;
   hintCount: number;
   clarificationUsed: boolean;
@@ -66,6 +77,7 @@ export interface RunState {
   summaryEvidence: string;
   nextStep: string;
   workedSolutionShown: boolean;
+  workedSolutionText: string;
   messages: TutorMessage[];
   usedFallback: boolean;
 }
@@ -101,6 +113,8 @@ export interface ReviewSummary {
 }
 
 export interface TutorApiRequest {
+  mode: TutorMode;
+  problemPrompt?: string;
   learnerInput: string;
   requestType: 'submission' | 'show_solution';
   state: Pick<

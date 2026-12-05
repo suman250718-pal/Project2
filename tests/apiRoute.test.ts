@@ -6,12 +6,15 @@ import type { RunState, TutorApiResponse } from '@/lib/types';
 function makeRequest(
   learnerInput: string,
   state: RunState,
-  requestType: 'submission' | 'show_solution' = 'submission'
+  requestType: 'submission' | 'show_solution' = 'submission',
+  extras?: { mode?: 'binary_search' | 'general_coding'; problemPrompt?: string }
 ) {
   return new Request('http://localhost:3000/api/tutor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      mode: extras?.mode ?? state.mode,
+      problemPrompt: extras?.problemPrompt ?? state.problemPrompt,
       learnerInput,
       requestType,
       state: {
@@ -133,5 +136,63 @@ describe('POST /api/tutor', () => {
 
     const res2 = await POST(makeRequest('Another try', data1.nextState));
     expect(res2.status).toBe(409);
+  });
+
+  it('supports general_coding mode for any coding problem and rejects empty problemPrompt', async () => {
+    const missingProbRes = await POST(
+      makeRequest(
+        'Use a hash map',
+        createInitialRunState('general_coding', ''),
+        'submission',
+        { mode: 'general_coding', problemPrompt: '' }
+      )
+    );
+    expect(missingProbRes.status).toBe(400);
+
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.AI_API_KEY = 'SECRET_TEST_KEY_SHOULD_NOT_LEAK';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      action: 'hint_1',
+                      classification: 'partial',
+                      gapCategory: 'complexity_or_efficiency_gap',
+                      learnerMessage:
+                        'A nested loop works in O(n^2) time. What data structure lets you look up the complement in O(1)?',
+                      evidence: 'Proposed brute force without optimizing lookup.',
+                      nextStepHint: 'Compare hash map lookup vs nested loops.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      })
+    );
+
+    const problem = 'Two Sum: find indices of two numbers summing to target.';
+    const res = await POST(
+      makeRequest(
+        'I can check all pairs with two nested loops.',
+        createInitialRunState('general_coding', problem),
+        'submission',
+        { mode: 'general_coding', problemPrompt: problem }
+      )
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as TutorApiResponse;
+    expect(data.isFallback).toBe(false);
+    expect(data.nextState.mode).toBe('general_coding');
+    expect(data.nextState.hintCount).toBe(1);
+    expect(data.nextState.messages[1].text).toContain('O(1)');
   });
 });

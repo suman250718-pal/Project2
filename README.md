@@ -6,11 +6,11 @@
 
 ## Purpose
 
-Most learning tools jump straight to solutions. **The AI Learning Companion** enforces active reasoning around a single, canonical **Concept Card — Binary Search** (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`):
+Most learning tools jump straight to solutions. **The AI Learning Companion** enforces active reasoning across two tutoring modes, plus a **Light / Pure Black** theme switcher:
 
-- Evaluates free-form written explanations and trace tables.
-- Pinpoints misconceptions (such as sequential/linear scanning, missing initial bounds, `mid` calculation mistakes, or `low`/`high` update errors).
-- Guides learners with progressive hints, neutral clarifications, post-run **Boundary Replay**, and privacy-first **Weekly & Monthly Learning Reviews**.
+- **Binary Search (Concept Card):** Guides learners through `[3, 8, 12, 17, 23, 31, 38, 42, 56]` (target `31`), evaluates written explanations and trace tables, and unlocks **Boundary Replay** post-run.
+- **Any Coding Problem:** Lets learners enter or pick any coding, algorithm, data structure, SQL, or debugging problem and receive the same Socratic 3-turn guidance, progressive hints, worked solution reveal, and understanding summary.
+- Pinpoints misconceptions and tracks anonymous **Weekly & Monthly Learning Reviews** locally in the browser.
 
 ---
 

@@ -1,7 +1,11 @@
-import { buildTutorUserPrompt, TUTOR_SYSTEM_PROMPT } from './aiPrompt';
+import {
+  buildGeneralShowSolutionPrompt,
+  buildTutorUserPrompt,
+  getSystemPromptForMode,
+} from './aiPrompt';
 import { runFallbackTutor } from './fallbackTutor';
 import { TutorModelResponseSchema } from './tutorSchema';
-import type { TutorMessage, TutorModelResponse } from './types';
+import type { TutorMessage, TutorMode, TutorModelResponse } from './types';
 
 export interface AiCallResult {
   response: TutorModelResponse;
@@ -141,13 +145,10 @@ async function callOpenAiCompatibleProvider(params: {
   return text;
 }
 
-export async function requestTutorEvaluation(params: {
-  learnerInput: string;
-  nextTurn: number;
-  hintCount: number;
-  clarificationUsed: boolean;
-  priorMessages: readonly TutorMessage[];
-}): Promise<AiCallResult> {
+async function invokeConfiguredModel(
+  systemPrompt: string,
+  userPrompt: string
+): Promise<TutorModelResponse> {
   const provider = (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase();
   const apiKey = (process.env.AI_API_KEY || '').trim();
   const model = (
@@ -161,20 +162,8 @@ export async function requestTutorEvaluation(params: {
   ).trim();
 
   if (!apiKey) {
-    return {
-      response: runFallbackTutor(params),
-      isFallback: true,
-      fallbackReason: 'AI_API_KEY is not configured on the server.',
-    };
+    throw new Error('AI_API_KEY is not configured on the server.');
   }
-
-  const userPrompt = buildTutorUserPrompt({
-    nextTurn: params.nextTurn,
-    hintCount: params.hintCount,
-    clarificationUsed: params.clarificationUsed,
-    priorMessages: params.priorMessages,
-    learnerInput: params.learnerInput,
-  });
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -186,19 +175,47 @@ export async function requestTutorEvaluation(params: {
             apiKey,
             model,
             baseUrl,
-            systemPrompt: TUTOR_SYSTEM_PROMPT,
+            systemPrompt,
             userPrompt,
             signal: controller.signal,
           })
         : await callGeminiProvider({
             apiKey,
             model,
-            systemPrompt: TUTOR_SYSTEM_PROMPT,
+            systemPrompt,
             userPrompt,
             signal: controller.signal,
           });
 
-    const validated = parseAndValidateModelOutput(rawText);
+    return parseAndValidateModelOutput(rawText);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export async function requestTutorEvaluation(params: {
+  mode?: TutorMode;
+  problemPrompt?: string;
+  learnerInput: string;
+  nextTurn: number;
+  hintCount: number;
+  clarificationUsed: boolean;
+  priorMessages: readonly TutorMessage[];
+}): Promise<AiCallResult> {
+  const mode = params.mode ?? 'binary_search';
+  const systemPrompt = getSystemPromptForMode(mode);
+  const userPrompt = buildTutorUserPrompt({
+    mode,
+    problemPrompt: params.problemPrompt,
+    nextTurn: params.nextTurn,
+    hintCount: params.hintCount,
+    clarificationUsed: params.clarificationUsed,
+    priorMessages: params.priorMessages,
+    learnerInput: params.learnerInput,
+  });
+
+  try {
+    const validated = await invokeConfiguredModel(systemPrompt, userPrompt);
     return {
       response: validated,
       isFallback: false,
@@ -206,13 +223,44 @@ export async function requestTutorEvaluation(params: {
   } catch (err) {
     const reason =
       err instanceof Error ? err.message : 'AI provider request failed';
-    // Never include raw API keys or sensitive env info in fallbackReason
     return {
       response: runFallbackTutor(params),
       isFallback: true,
-      fallbackReason: `Temporary fallback active (${reason}).`,
+      fallbackReason: reason.includes('AI_API_KEY')
+        ? reason
+        : `Temporary fallback active (${reason}).`,
     };
-  } finally {
-    clearTimeout(timeoutId);
+  }
+}
+
+export async function requestGeneralShowSolution(
+  problemPrompt: string
+): Promise<{ solutionText: string; isFallback: boolean; fallbackReason?: string }> {
+  try {
+    const systemPrompt = getSystemPromptForMode('general_coding');
+    const userPrompt = buildGeneralShowSolutionPrompt(problemPrompt);
+    const validated = await invokeConfiguredModel(systemPrompt, userPrompt);
+    return {
+      solutionText: validated.workedSolution || validated.learnerMessage,
+      isFallback: false,
+    };
+  } catch (err) {
+    const reason =
+      err instanceof Error ? err.message : 'AI provider request failed';
+    const fallback = runFallbackTutor({
+      mode: 'general_coding',
+      problemPrompt,
+      learnerInput: 'show solution',
+      nextTurn: 1,
+      hintCount: 0,
+      clarificationUsed: false,
+    });
+    return {
+      solutionText: fallback.workedSolution || fallback.learnerMessage,
+      isFallback: true,
+      fallbackReason: reason.includes('AI_API_KEY')
+        ? reason
+        : `Temporary fallback active (${reason}).`,
+    };
   }
 }

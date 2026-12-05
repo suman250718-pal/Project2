@@ -234,4 +234,27 @@ describe('tutorStateMachine', () => {
     expect(reset.status).toBe('active');
     expect(reset.messages).toHaveLength(0);
   });
+
+  it('supports general_coding mode workedSolution and mode-specific next steps', () => {
+    const s0 = createInitialRunState(
+      'general_coding',
+      'Valid Parentheses using a stack'
+    );
+    const s1 = applyModelDecision(
+      s0,
+      'Push opening brackets onto a stack and pop matching closing brackets; check stack is empty at end.',
+      makeResponse({
+        action: 'accept_correct',
+        classification: 'correct',
+        gapCategory: 'none',
+        learnerMessage: 'Great explanation of stack-based bracket matching!',
+        evidence: 'Described push/pop matching and final emptiness check.',
+        workedSolution: 'Use a stack in O(n) time and O(n) space.',
+      })
+    );
+    expect(s1.status).toBe('completed');
+    expect(s1.understandingLabel).toBe('Demonstrated Understanding');
+    expect(s1.workedSolutionText).toContain('O(n)');
+    expect(s1.nextStep).toContain('edge cases');
+  });
 });

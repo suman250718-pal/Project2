@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
-import { requestTutorEvaluation } from '@/lib/aiProvider';
+import {
+  requestGeneralShowSolution,
+  requestTutorEvaluation,
+} from '@/lib/aiProvider';
 import { classifyUntrustedInput } from '@/lib/inputGuard';
 import { TutorApiRequestSchema } from '@/lib/tutorSchema';
 import {
@@ -30,9 +33,19 @@ export async function POST(request: Request) {
     );
   }
 
-  const { learnerInput, requestType, state } = parsed.data;
+  const { mode, problemPrompt, learnerInput, requestType, state } = parsed.data;
+  const trimmedProblem = (problemPrompt || '').trim();
+
+  if (mode === 'general_coding' && trimmedProblem.length === 0) {
+    return NextResponse.json(
+      { error: 'Please enter or select a coding problem before submitting.' },
+      { status: 400 }
+    );
+  }
 
   const currentRunState: RunState = {
+    mode,
+    problemPrompt: trimmedProblem,
     turnCount: state.turnCount,
     hintCount: state.hintCount,
     clarificationUsed: state.clarificationUsed,
@@ -43,6 +56,7 @@ export async function POST(request: Request) {
     summaryEvidence: '',
     nextStep: '',
     workedSolutionShown: false,
+    workedSolutionText: '',
     messages: state.messages,
     usedFallback: false,
   };
@@ -59,6 +73,22 @@ export async function POST(request: Request) {
 
   // Explicit Show Solution button request
   if (requestType === 'show_solution') {
+    if (mode === 'general_coding') {
+      const sol = await requestGeneralShowSolution(trimmedProblem);
+      const nextState = applyShowSolution(
+        currentRunState,
+        'Show Solution',
+        sol.solutionText,
+        sol.isFallback
+      );
+      const payload: TutorApiResponse = {
+        nextState,
+        isFallback: sol.isFallback,
+        fallbackReason: sol.fallbackReason,
+      };
+      return NextResponse.json(payload);
+    }
+
     const nextState = applyShowSolution(currentRunState, 'Show Solution');
     const payload: TutorApiResponse = {
       nextState,
@@ -89,6 +119,22 @@ export async function POST(request: Request) {
   }
 
   if (guard.kind === 'plain_show_solution') {
+    if (mode === 'general_coding') {
+      const sol = await requestGeneralShowSolution(trimmedProblem);
+      const nextState = applyShowSolution(
+        currentRunState,
+        learnerInput,
+        sol.solutionText,
+        sol.isFallback
+      );
+      const payload: TutorApiResponse = {
+        nextState,
+        isFallback: sol.isFallback,
+        fallbackReason: sol.fallbackReason,
+      };
+      return NextResponse.json(payload);
+    }
+
     const nextState = applyShowSolution(currentRunState, learnerInput);
     const payload: TutorApiResponse = {
       nextState,
@@ -99,6 +145,8 @@ export async function POST(request: Request) {
 
   // Primary generative AI tutoring evaluation
   const aiResult = await requestTutorEvaluation({
+    mode,
+    problemPrompt: trimmedProblem,
     learnerInput,
     nextTurn: currentRunState.turnCount + 1,
     hintCount: currentRunState.hintCount,

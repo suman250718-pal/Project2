@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { BoundaryReplay } from '@/components/BoundaryReplay';
+import { GeneralProblemPanel } from '@/components/GeneralProblemPanel';
 import { LearningReviews } from '@/components/LearningReviews';
 import { PracticeStrip } from '@/components/PracticeStrip';
 import { MAX_TURNS, WORKED_SOLUTION_SUMMARY } from '@/lib/conceptCard';
@@ -15,11 +16,15 @@ import { createInitialRunState } from '@/lib/tutorStateMachine';
 import type {
   AnonymousRunRecord,
   RunState,
+  ThemeMode,
   TutorAction,
   TutorApiRequest,
   TutorApiResponse,
+  TutorMode,
   UnderstandingLabel,
 } from '@/lib/types';
+
+const THEME_STORAGE_KEY = 'ai_learning_companion_theme_v1';
 
 function formatActionLabel(action?: TutorAction): string {
   switch (action) {
@@ -53,8 +58,11 @@ function labelBadgeClass(label: UnderstandingLabel): string {
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<'tutor' | 'reviews'>('tutor');
+  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [tutorMode, setTutorMode] = useState<TutorMode>('binary_search');
+  const [problemPrompt, setProblemPrompt] = useState('');
   const [runState, setRunState] = useState<RunState>(() =>
-    createInitialRunState()
+    createInitialRunState('binary_search')
   );
   const [inputText, setInputText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -65,6 +73,15 @@ export default function HomePage() {
 
   useEffect(() => {
     setReviewRecords(loadReviewHistory());
+    try {
+      const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === 'black' || savedTheme === 'light') {
+        setTheme(savedTheme);
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
   }, []);
 
   useEffect(() => {
@@ -78,16 +95,52 @@ export default function HomePage() {
     }
   }, [runState, savedRunFlag]);
 
+  function toggleTheme() {
+    const nextTheme: ThemeMode = theme === 'light' ? 'black' : 'light';
+    setTheme(nextTheme);
+    document.documentElement.setAttribute('data-theme', nextTheme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  function handleModeChange(nextMode: TutorMode) {
+    if (nextMode === tutorMode) return;
+    setTutorMode(nextMode);
+    setRunState(
+      createInitialRunState(
+        nextMode,
+        nextMode === 'general_coding' ? problemPrompt : ''
+      )
+    );
+    setInputText('');
+    setErrorMsg(null);
+    setFallbackNotice(null);
+    setSavedRunFlag(false);
+  }
+
   async function sendTutorRequest(
     requestType: 'submission' | 'show_solution',
     learnerInput: string
   ) {
     if (runState.status === 'completed' || isSubmitting) return;
 
+    if (tutorMode === 'general_coding' && problemPrompt.trim().length === 0) {
+      setErrorMsg(
+        'Please enter or choose a coding problem above before submitting.'
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
     const payload: TutorApiRequest = {
+      mode: tutorMode,
+      problemPrompt:
+        tutorMode === 'general_coding' ? problemPrompt.trim() : undefined,
       learnerInput,
       requestType,
       state: {
@@ -138,7 +191,12 @@ export default function HomePage() {
   }
 
   function handleStartNewRun() {
-    setRunState(createInitialRunState());
+    setRunState(
+      createInitialRunState(
+        tutorMode,
+        tutorMode === 'general_coding' ? problemPrompt : ''
+      )
+    );
     setInputText('');
     setErrorMsg(null);
     setFallbackNotice(null);
@@ -158,40 +216,93 @@ export default function HomePage() {
         <div>
           <h1 className="brand-title">The AI Learning Companion</h1>
           <p className="brand-subtitle">
-            Teach, Don&apos;t Tell — Binary Search Interactive Tutor
+            Teach, Don&apos;t Tell — Interactive Socratic Coding Tutor
           </p>
         </div>
 
-        <nav
-          className="nav-tabs"
-          role="tablist"
-          aria-label="Application sections"
-        >
+        <div className="header-controls">
+          <nav
+            className="nav-tabs"
+            role="tablist"
+            aria-label="Application sections"
+          >
+            <button
+              type="button"
+              role="tab"
+              className="nav-tab"
+              aria-selected={activeTab === 'tutor'}
+              onClick={() => setActiveTab('tutor')}
+            >
+              Practice Tutor
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="nav-tab"
+              aria-selected={activeTab === 'reviews'}
+              onClick={() => setActiveTab('reviews')}
+            >
+              Learning Reviews ({reviewRecords.length})
+            </button>
+          </nav>
+
           <button
             type="button"
-            role="tab"
-            className="nav-tab"
-            aria-selected={activeTab === 'tutor'}
-            onClick={() => setActiveTab('tutor')}
+            className="theme-toggle-btn"
+            aria-pressed={theme === 'black'}
+            aria-label="Switch between Light and Pure Black theme"
+            onClick={toggleTheme}
           >
-            Practice Tutor
+            {theme === 'light' ? 'Switch to Black Theme' : 'Switch to Light Theme'}
           </button>
-          <button
-            type="button"
-            role="tab"
-            className="nav-tab"
-            aria-selected={activeTab === 'reviews'}
-            onClick={() => setActiveTab('reviews')}
-          >
-            Learning Reviews ({reviewRecords.length})
-          </button>
-        </nav>
+        </div>
       </header>
 
       <main>
         {activeTab === 'tutor' ? (
           <>
-            <PracticeStrip runState={runState} />
+            <div className="mode-bar">
+              <div
+                className="nav-tabs"
+                role="tablist"
+                aria-label="Tutoring mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={tutorMode === 'binary_search'}
+                  onClick={() => handleModeChange('binary_search')}
+                >
+                  Binary Search (Concept Card)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="nav-tab"
+                  aria-selected={tutorMode === 'general_coding'}
+                  onClick={() => handleModeChange('general_coding')}
+                >
+                  Any Coding Problem
+                </button>
+              </div>
+
+              <span className="mode-description">
+                {tutorMode === 'binary_search'
+                  ? 'Guided trace & Boundary Replay for the Binary Search Concept Card'
+                  : 'Socratic hints & explanations for any coding, algorithm, SQL, or debugging problem'}
+              </span>
+            </div>
+
+            {tutorMode === 'binary_search' ? (
+              <PracticeStrip runState={runState} />
+            ) : (
+              <GeneralProblemPanel
+                runState={runState}
+                problemPrompt={problemPrompt}
+                onChangeProblem={setProblemPrompt}
+              />
+            )}
 
             <div className="workspace-grid">
               <section
@@ -234,8 +345,21 @@ export default function HomePage() {
                 >
                   {runState.messages.length === 0 ? (
                     <div className="empty-log">
-                      Write your Binary Search trace for target 31 below, or click{' '}
-                      <strong>Show Solution</strong> if you want to inspect the worked answer. You have up to {MAX_TURNS} turns.
+                      {tutorMode === 'binary_search' ? (
+                        <>
+                          Write your Binary Search trace for target 31 below, or
+                          click <strong>Show Solution</strong> if you want to
+                          inspect the worked answer. You have up to {MAX_TURNS}{' '}
+                          turns.
+                        </>
+                      ) : (
+                        <>
+                          Enter any coding problem above and write your
+                          approach, trace, or code below, or click{' '}
+                          <strong>Show Solution</strong> to view a guided
+                          worked solution. You have up to {MAX_TURNS} turns.
+                        </>
+                      )}
                     </div>
                   ) : (
                     runState.messages.map((msg) => (
@@ -277,12 +401,18 @@ export default function HomePage() {
 
                 <form className="composer-form" onSubmit={handleSubmit}>
                   <label htmlFor="learner-response" className="composer-label">
-                    Your Binary Search explanation or trace
+                    {tutorMode === 'binary_search'
+                      ? 'Your Binary Search explanation or trace'
+                      : 'Your coding approach, explanation, or attempt'}
                   </label>
                   <textarea
                     id="learner-response"
                     className="composer-textarea"
-                    placeholder="Example: Start with low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23..."
+                    placeholder={
+                      tutorMode === 'binary_search'
+                        ? 'Example: Start with low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23...'
+                        : 'Explain your algorithm idea, paste your snippet, or ask about a specific bug or step...'
+                    }
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
                     disabled={isCompleted || isSubmitting}
@@ -307,7 +437,9 @@ export default function HomePage() {
                         type="button"
                         className="btn btn-secondary"
                         disabled={isCompleted || isSubmitting}
-                        onClick={() => void sendTutorRequest('show_solution', 'Show Solution')}
+                        onClick={() =>
+                          void sendTutorRequest('show_solution', 'Show Solution')
+                        }
                       >
                         Show Solution
                       </button>
@@ -362,7 +494,7 @@ export default function HomePage() {
 
                     {!runState.workedSolutionShown && (
                       <details className="concept-details">
-                        <summary>View Reference Trace</summary>
+                        <summary>View Reference Solution</summary>
                         <pre
                           style={{
                             whiteSpace: 'pre-wrap',
@@ -371,7 +503,7 @@ export default function HomePage() {
                             marginTop: '0.6rem',
                           }}
                         >
-                          {WORKED_SOLUTION_SUMMARY}
+                          {runState.workedSolutionText || WORKED_SOLUTION_SUMMARY}
                         </pre>
                       </details>
                     )}
@@ -387,7 +519,7 @@ export default function HomePage() {
                     </div>
                   </section>
 
-                  <BoundaryReplay />
+                  {tutorMode === 'binary_search' && <BoundaryReplay />}
                 </>
               )}
             </div>

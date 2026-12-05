@@ -8,6 +8,10 @@ export const GapCategorySchema = z.enum([
   'boundary_update_error',
   'incomplete_trace',
   'termination_or_index_error',
+  'problem_decomposition_gap',
+  'edge_case_or_constraint_gap',
+  'complexity_or_efficiency_gap',
+  'syntax_or_logic_bug',
   'off_topic_or_non_attempt',
 ]);
 
@@ -30,15 +34,18 @@ export const TutorModelResponseSchema = z.object({
     'show_solution',
   ]),
   gapCategory: GapCategorySchema,
-  learnerMessage: z.string().trim().min(1).max(1200),
-  evidence: z.string().trim().min(1).max(400),
+  learnerMessage: z.string().trim().min(1).max(2000),
+  evidence: z.string().trim().min(1).max(500),
   nextStepHint: z.string().trim().min(1).max(400),
+  workedSolution: z.string().trim().max(3000).optional(),
 });
 
 export type ValidatedTutorModelResponse = z.infer<typeof TutorModelResponseSchema>;
 
 export const TutorApiRequestSchema = z.object({
-  learnerInput: z.string().max(4000),
+  mode: z.enum(['binary_search', 'general_coding']).default('binary_search'),
+  problemPrompt: z.string().max(4000).optional(),
+  learnerInput: z.string().max(6000),
   requestType: z.enum(['submission', 'show_solution']),
   state: z.object({
     turnCount: z.number().int().min(0).max(3),

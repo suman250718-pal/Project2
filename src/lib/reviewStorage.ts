@@ -135,6 +135,10 @@ function isValidRecord(item: unknown): item is AnonymousRunRecord {
     'boundary_update_error',
     'incomplete_trace',
     'termination_or_index_error',
+    'problem_decomposition_gap',
+    'edge_case_or_constraint_gap',
+    'complexity_or_efficiency_gap',
+    'syntax_or_logic_bug',
     'off_topic_or_non_attempt',
   ];
   return (

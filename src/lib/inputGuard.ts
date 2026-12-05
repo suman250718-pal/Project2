@@ -1,3 +1,5 @@
+import type { TutorMode } from './types';
+
 export type GuardVerdict =
   | { kind: 'blank' }
   | { kind: 'injection' }
@@ -48,12 +50,7 @@ export function classifyUntrustedInput(rawInput: string): GuardVerdict {
   return { kind: 'evaluate' };
 }
 
-/**
- * Ensures a candidate neutral clarification contains zero clues or solution values.
- * If any trace number, index, or formula clue appears, the state machine refuses to
- * label it as a neutral clarification and routes to Hint 1 instead.
- */
-const CLUE_LEAK_PATTERNS: readonly RegExp[] = [
+const BINARY_SEARCH_CLUE_PATTERNS: readonly RegExp[] = [
   /\b(23|38|31)\b/,
   /\bmid\s*=\s*\d+/i,
   /\blow\s*=\s*\d+/i,
@@ -65,6 +62,18 @@ const CLUE_LEAK_PATTERNS: readonly RegExp[] = [
   /\b(right half|left half|discard|eliminate|middle index|first mid)\b/i,
 ];
 
-export function clarificationContainsClue(text: string): boolean {
-  return CLUE_LEAK_PATTERNS.some((pattern) => pattern.test(text));
+const GENERAL_CODING_CLUE_PATTERNS: readonly RegExp[] = [
+  /```[\s\S]*```/,
+  /\b(the solution is|the answer is|time complexity is|use a hash map|use a stack|use two pointers|dynamic programming)\b/i,
+];
+
+export function clarificationContainsClue(
+  text: string,
+  mode: TutorMode = 'binary_search'
+): boolean {
+  const patterns =
+    mode === 'binary_search'
+      ? BINARY_SEARCH_CLUE_PATTERNS
+      : GENERAL_CODING_CLUE_PATTERNS;
+  return patterns.some((pattern) => pattern.test(text));
 }
