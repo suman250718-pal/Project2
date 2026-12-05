@@ -1,0 +1,116 @@
+export type UnderstandingLabel =
+  | 'Demonstrated Understanding'
+  | 'Developing'
+  | 'Getting Started';
+
+export type GapCategory =
+  | 'none'
+  | 'linear_scan_misconception'
+  | 'missing_initial_bounds'
+  | 'mid_calculation_error'
+  | 'boundary_update_error'
+  | 'incomplete_trace'
+  | 'termination_or_index_error'
+  | 'off_topic_or_non_attempt';
+
+export type TutorAction =
+  | 'accept_correct'
+  | 'clarify'
+  | 'hint_1'
+  | 'hint_2'
+  | 'redirect'
+  | 'show_solution';
+
+export type Classification =
+  | 'correct'
+  | 'partial'
+  | 'incorrect'
+  | 'missing_info'
+  | 'off_topic'
+  | 'injection'
+  | 'show_solution';
+
+export interface TutorModelResponse {
+  action: TutorAction;
+  classification: Classification;
+  gapCategory: GapCategory;
+  learnerMessage: string;
+  evidence: string;
+  nextStepHint: string;
+}
+
+export interface TutorMessage {
+  id: string;
+  role: 'learner' | 'tutor';
+  text: string;
+  turnNumber: number;
+  actionType?: TutorAction;
+  isFallback?: boolean;
+}
+
+export type RunOutcome =
+  | null
+  | 'solved_no_hints'
+  | 'solved_with_hints'
+  | 'revealed_solution_request'
+  | 'revealed_after_turn_3';
+
+export interface RunState {
+  turnCount: number;
+  hintCount: number;
+  clarificationUsed: boolean;
+  status: 'active' | 'completed';
+  outcome: RunOutcome;
+  understandingLabel: UnderstandingLabel | null;
+  observedGap: GapCategory;
+  summaryEvidence: string;
+  nextStep: string;
+  workedSolutionShown: boolean;
+  messages: TutorMessage[];
+  usedFallback: boolean;
+}
+
+export interface ReplayStep {
+  stepIndex: number;
+  title: string;
+  low: number;
+  high: number;
+  mid: number | null;
+  midValue: number | null;
+  decision: string;
+  inspectionsSoFar: number;
+  found: boolean;
+}
+
+export interface AnonymousRunRecord {
+  id: string;
+  localDate: string; // YYYY-MM-DD in learner's local timezone
+  understandingLabel: UnderstandingLabel;
+  hintCount: number;
+  gapCategory: GapCategory;
+}
+
+export interface ReviewSummary {
+  periodName: 'Weekly' | 'Monthly';
+  periodRangeLabel: string;
+  totalRuns: number;
+  counts: Record<UnderstandingLabel, number>;
+  mostCommonGap: GapCategory | null;
+  nextStep: string;
+  hasEnoughHistory: boolean;
+}
+
+export interface TutorApiRequest {
+  learnerInput: string;
+  requestType: 'submission' | 'show_solution';
+  state: Pick<
+    RunState,
+    'turnCount' | 'hintCount' | 'clarificationUsed' | 'status' | 'messages'
+  >;
+}
+
+export interface TutorApiResponse {
+  nextState: RunState;
+  isFallback: boolean;
+  fallbackReason?: string;
+}

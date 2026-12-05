@@ -1,0 +1,404 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { BoundaryReplay } from '@/components/BoundaryReplay';
+import { LearningReviews } from '@/components/LearningReviews';
+import { PracticeStrip } from '@/components/PracticeStrip';
+import { MAX_TURNS, WORKED_SOLUTION_SUMMARY } from '@/lib/conceptCard';
+import {
+  buildAnonymousRecordFromRun,
+  clearReviewHistory,
+  loadReviewHistory,
+  saveAnonymousRun,
+} from '@/lib/reviewStorage';
+import { createInitialRunState } from '@/lib/tutorStateMachine';
+import type {
+  AnonymousRunRecord,
+  RunState,
+  TutorAction,
+  TutorApiRequest,
+  TutorApiResponse,
+  UnderstandingLabel,
+} from '@/lib/types';
+
+function formatActionLabel(action?: TutorAction): string {
+  switch (action) {
+    case 'accept_correct':
+      return 'Correct';
+    case 'clarify':
+      return 'Neutral Clarification';
+    case 'hint_1':
+      return 'Hint 1';
+    case 'hint_2':
+      return 'Hint 2';
+    case 'redirect':
+      return 'Redirect';
+    case 'show_solution':
+      return 'Worked Solution';
+    default:
+      return 'Response';
+  }
+}
+
+function labelBadgeClass(label: UnderstandingLabel): string {
+  switch (label) {
+    case 'Demonstrated Understanding':
+      return 'label-badge label-badge--demonstrated';
+    case 'Developing':
+      return 'label-badge label-badge--developing';
+    case 'Getting Started':
+      return 'label-badge label-badge--getting-started';
+  }
+}
+
+export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<'tutor' | 'reviews'>('tutor');
+  const [runState, setRunState] = useState<RunState>(() =>
+    createInitialRunState()
+  );
+  const [inputText, setInputText] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const [reviewRecords, setReviewRecords] = useState<AnonymousRunRecord[]>([]);
+  const [savedRunFlag, setSavedRunFlag] = useState(false);
+
+  useEffect(() => {
+    setReviewRecords(loadReviewHistory());
+  }, []);
+
+  useEffect(() => {
+    if (runState.status === 'completed' && !savedRunFlag) {
+      const record = buildAnonymousRecordFromRun(runState);
+      if (record) {
+        const updated = saveAnonymousRun(record);
+        setReviewRecords(updated);
+        setSavedRunFlag(true);
+      }
+    }
+  }, [runState, savedRunFlag]);
+
+  async function sendTutorRequest(
+    requestType: 'submission' | 'show_solution',
+    learnerInput: string
+  ) {
+    if (runState.status === 'completed' || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setErrorMsg(null);
+
+    const payload: TutorApiRequest = {
+      learnerInput,
+      requestType,
+      state: {
+        turnCount: runState.turnCount,
+        hintCount: runState.hintCount,
+        clarificationUsed: runState.clarificationUsed,
+        status: runState.status,
+        messages: runState.messages,
+      },
+    };
+
+    try {
+      const res = await fetch('/api/tutor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await res.json()) as TutorApiResponse & { error?: string };
+
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Unable to process your submission.');
+        return;
+      }
+
+      setRunState(data.nextState);
+      if (data.isFallback) {
+        setFallbackNotice(
+          data.fallbackReason ||
+            'AI provider is temporarily unavailable. Using clearly labelled temporary fallback.'
+        );
+      }
+      if (requestType === 'submission') {
+        setInputText('');
+      }
+    } catch {
+      setErrorMsg(
+        'Network error reaching the tutoring server. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void sendTutorRequest('submission', inputText);
+  }
+
+  function handleStartNewRun() {
+    setRunState(createInitialRunState());
+    setInputText('');
+    setErrorMsg(null);
+    setFallbackNotice(null);
+    setSavedRunFlag(false);
+  }
+
+  function handleClearHistory() {
+    clearReviewHistory();
+    setReviewRecords([]);
+  }
+
+  const isCompleted = runState.status === 'completed';
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div>
+          <h1 className="brand-title">The AI Learning Companion</h1>
+          <p className="brand-subtitle">
+            Teach, Don&apos;t Tell — Binary Search Interactive Tutor
+          </p>
+        </div>
+
+        <nav
+          className="nav-tabs"
+          role="tablist"
+          aria-label="Application sections"
+        >
+          <button
+            type="button"
+            role="tab"
+            className="nav-tab"
+            aria-selected={activeTab === 'tutor'}
+            onClick={() => setActiveTab('tutor')}
+          >
+            Practice Tutor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="nav-tab"
+            aria-selected={activeTab === 'reviews'}
+            onClick={() => setActiveTab('reviews')}
+          >
+            Learning Reviews ({reviewRecords.length})
+          </button>
+        </nav>
+      </header>
+
+      <main>
+        {activeTab === 'tutor' ? (
+          <>
+            <PracticeStrip runState={runState} />
+
+            <div className="workspace-grid">
+              <section
+                className="card"
+                aria-labelledby="tutor-dialogue-heading"
+              >
+                <div className="practice-header" style={{ marginBottom: '0.4rem' }}>
+                  <h2 id="tutor-dialogue-heading" className="section-heading">
+                    Tutoring Session
+                  </h2>
+                  {isCompleted && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={handleStartNewRun}
+                    >
+                      Start New Run
+                    </button>
+                  )}
+                </div>
+
+                {(fallbackNotice || runState.usedFallback) && (
+                  <div
+                    className="fallback-banner"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <strong>Temporary Fallback Active:</strong>{' '}
+                    <span>
+                      {fallbackNotice ||
+                        'One or more responses used the temporary fallback because the AI provider was unavailable.'}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  className="message-log"
+                  aria-live="polite"
+                  aria-label="Tutoring conversation"
+                >
+                  {runState.messages.length === 0 ? (
+                    <div className="empty-log">
+                      Write your Binary Search trace for target 31 below, or click{' '}
+                      <strong>Show Solution</strong> if you want to inspect the worked answer. You have up to {MAX_TURNS} turns.
+                    </div>
+                  ) : (
+                    runState.messages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`message-bubble ${
+                          msg.role === 'learner'
+                            ? 'message-bubble--learner'
+                            : 'message-bubble--tutor'
+                        }`}
+                      >
+                        <div className="message-meta">
+                          <span>
+                            {msg.role === 'learner' ? 'You' : 'AI Tutor'} — Turn{' '}
+                            {msg.turnNumber}
+                          </span>
+                          {msg.actionType && (
+                            <span className="action-chip">
+                              {formatActionLabel(msg.actionType)}
+                            </span>
+                          )}
+                          {msg.isFallback && (
+                            <span className="fallback-chip">
+                              Temporary Fallback
+                            </span>
+                          )}
+                        </div>
+                        <div>{msg.text}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {errorMsg && (
+                  <p className="error-text" role="alert">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <form className="composer-form" onSubmit={handleSubmit}>
+                  <label htmlFor="learner-response" className="composer-label">
+                    Your Binary Search explanation or trace
+                  </label>
+                  <textarea
+                    id="learner-response"
+                    className="composer-textarea"
+                    placeholder="Example: Start with low = 0, high = 8. Iteration 1: mid = 4, array[4] = 23..."
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    disabled={isCompleted || isSubmitting}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        void sendTutorRequest('submission', inputText);
+                      }
+                    }}
+                  />
+
+                  <div className="composer-actions">
+                    <div className="btn-group">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={isCompleted || isSubmitting}
+                      >
+                        {isSubmitting ? 'Evaluating...' : 'Submit Explanation'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={isCompleted || isSubmitting}
+                        onClick={() => void sendTutorRequest('show_solution', 'Show Solution')}
+                      >
+                        Show Solution
+                      </button>
+                      {isCompleted && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={handleStartNewRun}
+                        >
+                          Start New Run
+                        </button>
+                      )}
+                    </div>
+
+                    <span className="helper-hint">
+                      {isCompleted
+                        ? 'Run complete. Start a new run to try again.'
+                        : `Turn ${runState.turnCount + 1} of ${MAX_TURNS} • Ctrl/Cmd+Enter to submit`}
+                    </span>
+                  </div>
+                </form>
+              </section>
+
+              {isCompleted && runState.understandingLabel && (
+                <>
+                  <section
+                    className="card summary-card"
+                    aria-labelledby="understanding-summary-heading"
+                  >
+                    <h2
+                      id="understanding-summary-heading"
+                      className="section-heading"
+                    >
+                      Understanding Summary
+                    </h2>
+
+                    <div>
+                      <span className={labelBadgeClass(runState.understandingLabel)}>
+                        {runState.understandingLabel}
+                      </span>
+                    </div>
+
+                    <div className="summary-section">
+                      <h3>Evidence</h3>
+                      <p>{runState.summaryEvidence}</p>
+                    </div>
+
+                    <div className="summary-section">
+                      <h3>Next Step</h3>
+                      <p>{runState.nextStep}</p>
+                    </div>
+
+                    {!runState.workedSolutionShown && (
+                      <details className="concept-details">
+                        <summary>View Reference Trace</summary>
+                        <pre
+                          style={{
+                            whiteSpace: 'pre-wrap',
+                            fontFamily: 'inherit',
+                            fontSize: '0.88rem',
+                            marginTop: '0.6rem',
+                          }}
+                        >
+                          {WORKED_SOLUTION_SUMMARY}
+                        </pre>
+                      </details>
+                    )}
+
+                    <div style={{ marginTop: '1rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleStartNewRun}
+                      >
+                        Start New Run
+                      </button>
+                    </div>
+                  </section>
+
+                  <BoundaryReplay />
+                </>
+              )}
+            </div>
+          </>
+        ) : (
+          <LearningReviews
+            records={reviewRecords}
+            onClearHistory={handleClearHistory}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
